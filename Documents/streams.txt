@@ -13,9 +13,12 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (not Generally Available yet due to ancient privacy rulings still in effect 😇)
 
+202611281745 MSD
+202611281745 <MAYBE>
+202611281634 pannenkoeken 117
 202611281456 MSD
-202611281456 <SOON>
-202611281413 taart
+202611281456 https://youtube.com/live/bQ-Re1Ieg58
+202611281413 taart 117
 202611281036 MSD
 202611281035 https://youtube.com/live/6ua2nJNA9R8
 202611280942 fake Aurora penguin bij HEMA via DHL naar Amazon
