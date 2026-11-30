@@ -13,13 +13,14 @@ import CoreMediaIO
 let D = UserDefaults.standard
 let app = AppDelegate()
 
-// Like QuickTime: also list iPhones/iPads connected over USB (their screen) as capture devices
-func allowScreenCaptureDevices() {
+// Like QuickTime: optionally list iPhones/iPads connected over USB (their screen) as capture devices.
+// Off by default: holding an iPhone screen can take that iPhone away from Continuity Camera.
+func allowScreenCaptureDevices(_ allow: Bool) {
     var a = CMIOObjectPropertyAddress(
         mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyAllowScreenCaptureDevices),
         mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
         mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
-    var on: UInt32 = 1
+    var on: UInt32 = allow ? 1 : 0
     CMIOObjectSetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &on)
 }
 
@@ -29,6 +30,9 @@ func devices() -> [AVCaptureDevice] {
         mediaType: nil, position: .unspecified
     ).devices.filter { $0.hasMediaType(.video) || $0.hasMediaType(.muxed) }
 }
+
+// A screen device can share its uniqueID with the camera of the same iPhone, so keep them apart
+func key(_ d: AVCaptureDevice) -> String { d.hasMediaType(.muxed) ? d.uniqueID + "#scherm" : d.uniqueID }
 
 func near(_ v: CGFloat, _ ts: [CGFloat]) -> CGFloat? {
     ts.filter { abs($0 - v) < 12 }.min { abs($0 - v) < abs($1 - v) }
@@ -144,11 +148,11 @@ final class Cam: NSObject {
     var zoom: Double { get { D.double(forKey: "zoom.\(id)") } set { D.set(newValue, forKey: "zoom.\(id)"); applyZoom() } }
 
     init(_ d: AVCaptureDevice) {
-        device = d; id = d.uniqueID
+        let k = key(d); device = d; id = k
         let dim = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
         let ar = dim.height > 0 ? CGFloat(dim.width) / CGFloat(dim.height) : 16 / 9
         var fr = NSRect(x: 0, y: 0, width: 320, height: 320 / ar)
-        if let s = D.string(forKey: "frame.\(d.uniqueID)") { fr = NSRectFromString(s) }
+        if let s = D.string(forKey: "frame.\(k)") { fr = NSRectFromString(s) }
         else if let v = NSScreen.main?.visibleFrame {
             let o = CGFloat(app.cams.count) * 40
             fr.origin = NSPoint(x: v.maxX - fr.width - o, y: v.maxY - fr.height - o)
@@ -236,14 +240,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         applyCenterStage()
-        allowScreenCaptureDevices()
+        allowScreenCaptureDevices(D.bool(forKey: "screens"))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "web.camera", accessibilityDescription: "Spiegeltjes")
         let m = NSMenu(); m.delegate = self; item.menu = m
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: .main) { [weak self] _ in self?.restore() }
         nc.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] n in
-            if let d = n.object as? AVCaptureDevice, let c = self?.cams.removeValue(forKey: d.uniqueID) { c.stop() }
+            if let d = n.object as? AVCaptureDevice, let c = self?.cams.removeValue(forKey: key(d)) { c.stop() }
         }
         AVCaptureDevice.requestAccess(for: .video) { _ in DispatchQueue.main.async { self.restore() } }
     }
@@ -254,11 +258,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     // Whatever was open comes back, also when an iPhone only shows up later
     func restore() {
-        for d in devices() where openIDs.contains(d.uniqueID) && cams[d.uniqueID] == nil { cams[d.uniqueID] = Cam(d) }
+        for d in devices() where openIDs.contains(key(d)) && cams[key(d)] == nil { cams[key(d)] = Cam(d) }
     }
     func toggle(_ d: AVCaptureDevice) {
-        if let c = cams.removeValue(forKey: d.uniqueID) { c.stop(); openIDs.removeAll { $0 == d.uniqueID } }
-        else { cams[d.uniqueID] = Cam(d); openIDs.append(d.uniqueID) }
+        if let c = cams.removeValue(forKey: key(d)) { c.stop(); openIDs.removeAll { $0 == key(d) } }
+        else { cams[key(d)] = Cam(d); openIDs.append(key(d)) }
     }
     func snapTargets(excluding w: NSWindow) -> ([CGFloat], [CGFloat]) {
         var xs: [CGFloat] = [], ys: [CGFloat] = []
@@ -268,10 +272,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        for d in devices() { m.addItem(Act(d.localizedName, cams[d.uniqueID] != nil) { [weak self] in self?.toggle(d) }) }
+        for d in devices() { m.addItem(Act(d.localizedName + (d.hasMediaType(.muxed) ? " (scherm via kabel)" : ""), cams[key(d)] != nil) { [weak self] in self?.toggle(d) }) }
         m.addItem(.separator())
         m.addItem(Act("Center Stage", D.bool(forKey: "centerStage")) { [weak self] in
             D.set(!D.bool(forKey: "centerStage"), forKey: "centerStage"); self?.applyCenterStage()
+        })
+        m.addItem(Act("iPhone-schermen via kabel tonen", D.bool(forKey: "screens")) { [weak self] in
+            let v = !D.bool(forKey: "screens"); D.set(v, forKey: "screens"); allowScreenCaptureDevices(v)
+            if !v, let s = self { for (k, c) in s.cams where k.hasSuffix("#scherm") { c.stop(); s.cams[k] = nil } }
         })
         m.addItem(Act("Vastzetten (klikken gaan erdoorheen)", D.bool(forKey: "locked")) { [weak self] in
             let l = !D.bool(forKey: "locked"); D.set(l, forKey: "locked")
