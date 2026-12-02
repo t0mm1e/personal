@@ -13,7 +13,11 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (not Generally Available yet due to ancient privacy rulings still in effect 😇)
 
-202612020623 <IS_IT_SAFE_YET?>
+202612021531 <NEXT_EPISODE>
+202612021530 MSD
+202612021450 https://youtube.com/live/Te2uGzYuWHs crosstrainen, VisionQuest verder kijken
+202612021447 https://youtube.com/live/7t1mkCC4zpU 
+202612020623 https://youtube.com/live/bG9QELOi_B8
 202612020620 MSD
 202612012206 https://youtube.com/live/Q2REoI5MQCc zzzz
 202612012106 https://youtube.com/live/uSkrD6bPr5M
