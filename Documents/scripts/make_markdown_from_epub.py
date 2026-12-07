@@ -758,7 +758,7 @@ def controleer(bron, uitvoer):
         for regel in regels:
             meld(regel)
     else:
-        meld(f"controle: geen tekst kwijtgeraakt ({getal(totaal)} woorden in de epub)")
+        meld(f"controle: alle tekst behouden ({getal(totaal)} woorden in de epub)")
 
 
 def uitvoer_van(stdout, args):
