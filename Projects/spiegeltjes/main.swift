@@ -24,11 +24,13 @@ func allowScreenCaptureDevices(_ allow: Bool) {
     CMIOObjectSetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &on)
 }
 
+// Sorted by name like Finder; macOS itself returns them by type, in the order it found them
 func devices() -> [AVCaptureDevice] {
     AVCaptureDevice.DiscoverySession(
         deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .deskViewCamera, .external],
         mediaType: nil, position: .unspecified
     ).devices.filter { $0.hasMediaType(.video) || $0.hasMediaType(.muxed) }
+     .sorted { $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending }
 }
 
 // A screen device can share its uniqueID with the camera of the same iPhone, so keep them apart
