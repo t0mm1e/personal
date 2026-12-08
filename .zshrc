@@ -8,9 +8,6 @@ export SAVEHIST=100000000000
 # Like INC_APPEND_HISTORY + re-read history whenever accessing it
 setopt SHARE_HISTORY
 
-# About RIPGREP_CONFIG_PATH: https://claude.ai/chat/b79fba8d-bf84-4251-8cd5-01b6341b0d2c
-export RIPGREP_CONFIG_PATH=~/.ripgreprc
-
 # https://claude.ai/chat/ac15c6a1-d0d0-4879-a145-af8028e76ead
 #
 # Alles bewaren, direct wegschrijven, gedeeld tussen sessies
@@ -165,5 +162,7 @@ autoload -Uz compinit && compinit -C
 # <<< grok installer <<<
 
 alias rsync_mv='rsync -aHAX --info=progress2 --remove-source-files'
-
 alias pgit='git --git-dir=$HOME/.personal.git --work-tree=$HOME'
+
+# About ripgrep: https://claude.ai/chat/b79fba8d-bf84-4251-8cd5-01b6341b0d2c
+alias rgrep='rg --sort=modified -S'
