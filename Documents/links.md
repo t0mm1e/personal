@@ -37,6 +37,9 @@ Meetup
   
 Messenger  
 [https://m.me/t0mm1e](https://m.me/t0mm1e)  
+
+OpenCollective
+[https://opencollective.com/benign-galactic-oversight-and-guidance](https://opencollective.com/benign-galactic-oversight-and-guidance)
   
 PeerTube  
 [https://peertube.org/a/t0mm1e](https://peertube.org/a/t0mm1e)  
