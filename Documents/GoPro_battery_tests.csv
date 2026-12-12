@@ -1,0 +1,10 @@
+# GoPro MAX2 Enduro battery tests
+#
+# hi = 8K   24 fps, standard bitrate, 8-bit
+# lo = 5.3K 24 fps, standard bitrate, 8-bit
+#
+# DEAD_AFTER in seconds
+# CHARGE_LEFT after turn on after dead, in percentage
+#
+DATE,SETTING,BATTERY,DEAD_AFTER,CHARGE_LEFT
+2026-12-12,hi,🔴,2700,18
