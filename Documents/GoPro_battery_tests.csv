@@ -6,5 +6,8 @@
 # DEAD_AFTER in seconds
 # CHARGE_LEFT after turn on after dead, in percentage
 #
+# PROBLEM: 8K dies due to temperature, not charge 😉
+#
 DATE,SETTING,BATTERY,DEAD_AFTER,CHARGE_LEFT
+2026-12-12,lo,BOP,5760,NULL
 2026-12-12,hi,🔴,2700,18
