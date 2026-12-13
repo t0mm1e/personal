@@ -5,6 +5,8 @@
 # ///
 """Summarize every document in a folder with a local model (Ollama).
 
+Source conversation: https://claude.ai/chat/b5baf9a0-f2d4-49d3-b4e1-32d1a0b245ba
+
 The folder is only read, never written. Per file the script pulls out the text
 (PDF, Word, Excel, PowerPoint, e-mail with its attachments, plain text, HTML;
 scans and images go to the model as pictures), asks the model for a short
