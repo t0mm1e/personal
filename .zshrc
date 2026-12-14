@@ -166,3 +166,6 @@ alias pgit='git --git-dir=$HOME/.personal.git --work-tree=$HOME'
 
 # About ripgrep: https://claude.ai/chat/b79fba8d-bf84-4251-8cd5-01b6341b0d2c
 alias rgrep='rg --sort=modified --smart-case'
+
+# Remove temporary 'backup' files (`joe` creates these, and maybe others)
+alias rm~='rm -v *~'
