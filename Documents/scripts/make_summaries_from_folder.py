@@ -25,6 +25,12 @@ summary is ever overwritten: another model or another --vraag gives new files
 next to the old ones. INDEX.md, index.jsonl and hashes.json are views that are
 rebuilt on every run.
 
+Every answer is capped (--max-uit tokens, --timeout seconds), so a model that
+starts repeating itself cannot hold up the run. A file that fails is noted in
+log.jsonl and skipped by later runs of the same script version and prompt;
+--opnieuw-fouten tries those again. A run locks <uit>, so two runs cannot work
+on the same output at once.
+
 Usage:
   uv run make_summaries_from_folder.py ~/map --max 5          # try a few first
   uv run make_summaries_from_folder.py ~/map --alleen-lezen   # extraction only, no model
@@ -43,9 +49,11 @@ import argparse
 import base64
 import datetime as dt
 import email
+import fcntl
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -65,12 +73,14 @@ from xml.etree import ElementTree as ET
 DEFAULT_MODEL = "gemma4:26b-mlx"
 DEFAULT_ROOT = "~/Documents/samenvattingen"
 PROMPT_VERSION = "1"  # bump when the prompt changes in a way that should redo summaries
+SCRIPT_VERSION = "2"  # failures logged by an older version are tried once more
 
 TEXT_EXT = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".srt", ".vtt",
             ".log", ".yaml", ".yml", ".xml", ".ics", ".vcf"}
 HTML_EXT = {".html", ".htm", ".xhtml"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp",
-             ".heic", ".heif"}
+             ".heic", ".heif", ".avif"}
+SIPS_FIRST = {".heic", ".heif", ".webp", ".avif"}  # converted with macOS sips before reading
 TEXTUTIL_EXT = {".doc", ".rtf", ".odt", ".webarchive", ".wordml"}
 AV_EXT = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff",
           ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp"}
@@ -176,7 +186,7 @@ def _pymupdf():
 
 def from_pdf(p: Path, scan_pages: int) -> Extract:
     pymupdf = _pymupdf()
-    with pymupdf.open(p) as doc:
+    with pymupdf.open(p, filetype="pdf") as doc:  # filetype: also for files without extension
         if doc.needs_pass:
             return Extract("skip", reason="pdf met wachtwoord")
         n = doc.page_count
@@ -298,13 +308,14 @@ def _rows_to_text(title: str, rows, max_rows: int) -> str:
 
 def from_xlsx(p: Path, max_rows: int = 3000) -> Extract:
     import openpyxl
-    wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
-    try:
-        parts = [t for ws in wb.worksheets
-                 if (t := _rows_to_text(ws.title, ws.iter_rows(values_only=True), max_rows))]
-        n = len(wb.worksheets)
-    finally:
-        wb.close()
+    with open(p, "rb") as fh:  # a file object, so a name without extension also works
+        wb = openpyxl.load_workbook(fh, read_only=True, data_only=True)
+        try:
+            parts = [t for ws in wb.worksheets
+                     if (t := _rows_to_text(ws.title, ws.iter_rows(values_only=True), max_rows))]
+            n = len(wb.worksheets)
+        finally:
+            wb.close()
     return Extract("text", "\n\n".join(parts), note=f"xlsx, {n} bladen")
 
 
@@ -325,26 +336,41 @@ def from_xls(p: Path, max_rows: int = 3000) -> Extract:
 
 def from_textutil(p: Path) -> Extract:
     if not shutil.which("textutil"):
-        return Extract("skip", reason=f"{p.suffix.lower()} alleen te lezen op macOS")
+        return Extract("skip", reason=f"{real_ext(p)} alleen te lezen op macOS")
     r = subprocess.run(["textutil", "-convert", "txt", "-encoding", "UTF-8", "-stdout", str(p)],
                        capture_output=True, timeout=300)
     if r.returncode != 0:
         return Extract("skip", reason="textutil kon het niet lezen")
-    return Extract("text", r.stdout.decode("utf-8", "replace"), note=p.suffix.lower().lstrip("."))
+    return Extract("text", r.stdout.decode("utf-8", "replace"), note=real_ext(p).lstrip("."))
+
+
+def from_broken_docx(p: Path) -> Extract:
+    """A .docx that is no zip is often an old Word file with a new name: try it as .doc."""
+    if not shutil.which("textutil"):
+        raise ValueError("geen geldig docx-bestand")
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "document.doc"
+        shutil.copyfile(p, copy)
+        ex = from_textutil(copy)
+    if ex.kind != "text":
+        raise ValueError("geen geldig docx-bestand, en ook niet als .doc te lezen")
+    ex.note = "docx (eigenlijk oud Word)"
+    return ex
 
 
 def from_image(p: Path, max_side: int = 1600) -> Extract:
-    ext = p.suffix.lower()
+    ext = real_ext(p)
     with tempfile.TemporaryDirectory() as tmp:
         source = p
-        if ext in (".heic", ".heif"):
-            if not shutil.which("sips"):
-                return Extract("skip", reason="heic alleen te lezen op macOS")
-            source = Path(tmp) / "beeld.jpg"
-            r = subprocess.run(["sips", "-s", "format", "jpeg", str(p), "--out", str(source)],
-                               capture_output=True, timeout=120)
-            if r.returncode != 0:
-                return Extract("skip", reason="sips kon de afbeelding niet omzetten")
+        if ext in SIPS_FIRST:
+            converted = Path(tmp) / "beeld.jpg"
+            if shutil.which("sips"):
+                r = subprocess.run(["sips", "-s", "format", "jpeg", str(p), "--out", str(converted)],
+                                   capture_output=True, timeout=120)
+                if r.returncode == 0 and converted.exists():
+                    source = converted
+            if source == p and ext in (".heic", ".heif"):
+                return Extract("skip", reason="heic alleen te lezen met macOS sips")
         try:
             pymupdf = _pymupdf()
             with pymupdf.open(source) as doc:
@@ -352,9 +378,9 @@ def from_image(p: Path, max_side: int = 1600) -> Extract:
                 scale = min(1.0, max_side / max(page.rect.width, page.rect.height, 1))
                 data = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale)).tobytes("png")
         except Exception:
-            if ext not in (".png", ".jpg", ".jpeg") or p.stat().st_size > 10_000_000:
+            if real_ext(source) not in (".png", ".jpg", ".jpeg") or source.stat().st_size > 10_000_000:
                 return Extract("skip", reason="afbeelding niet te openen")
-            data = p.read_bytes()
+            data = source.read_bytes()
     return Extract("images", "", [data], note="afbeelding")
 
 
@@ -385,7 +411,7 @@ def _message_to_text(msg, opts, depth: int) -> tuple[str, int]:
                 inner, _ = _message_to_text(att.get_content(), opts, depth + 1)
                 extra.append(f"--- DOORGESTUURDE MAIL: {name} ---\n{inner}")
                 continue
-            ext = Path(name).suffix.lower()
+            ext = real_ext(Path(name))
             if ext not in ATTACHMENT_EXT:
                 continue
             with tempfile.TemporaryDirectory() as tmp:
@@ -393,7 +419,9 @@ def _message_to_text(msg, opts, depth: int) -> tuple[str, int]:
                 tp.write_bytes(att.get_payload(decode=True) or b"")
                 sub = extract(tp, opts)
             if sub.kind == "text" and sub.text.strip():
-                extra.append(f"--- BIJLAGE: {name} ---\n{sub.text}")
+                # one big spreadsheet should not crowd out the mail itself
+                text, _ = clip(tidy(sub.text), max(2000, opts.max_tekens // 3))
+                extra.append(f"--- BIJLAGE: {name} ---\n{text}")
         except Exception:
             continue
     if names:
@@ -403,7 +431,7 @@ def _message_to_text(msg, opts, depth: int) -> tuple[str, int]:
 
 def from_eml(p: Path, opts) -> Extract:
     data = p.read_bytes()
-    if p.suffix.lower() == ".emlx":  # Apple Mail: first line is a byte count
+    if real_ext(p) == ".emlx":  # Apple Mail: first line is a byte count
         data = data.split(b"\n", 1)[-1]
     msg = email.message_from_bytes(data, policy=policy.default)
     text, n = _message_to_text(msg, opts, 0)
@@ -414,13 +442,59 @@ READABLE_EXT = ({".pdf", ".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".xls", ".
                 | HTML_EXT | TEXT_EXT | TEXTUTIL_EXT | IMAGE_EXT)
 
 
-def quick_skip_reason(p: Path) -> str | None:
-    """Why a file will be skipped, judged from its name alone (None: try to read it)."""
+def real_ext(p: Path) -> str:
+    """The extension, or "" when the part after the last dot is no real extension."""
     ext = p.suffix.lower()
+    return ext if re.fullmatch(r"\.[a-z0-9]{1,6}", ext) else ""
+
+
+def webloc_url(p: Path) -> str:
+    try:
+        with open(p, "rb") as f:
+            return str(plistlib.load(f).get("URL", ""))
+    except Exception:
+        return ""
+
+
+def sniff_ext(p: Path) -> str:
+    """Guess the type of a file without extension from its first bytes ("" if unknown)."""
+    try:
+        with open(p, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return ""
+    if head.startswith(b"%PDF"):
+        return ".pdf"
+    if head.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(p) as z:
+                names = z.namelist()
+        except zipfile.BadZipFile:
+            return ""
+        for prefix, ext in (("word/", ".docx"), ("xl/", ".xlsx"), ("ppt/", ".pptx")):
+            if any(n.startswith(prefix) for n in names):
+                return ext
+        return ""
+    if not head.strip() or b"\0" in head:
+        return ""
+    try:
+        head.decode("utf-8")
+    except UnicodeDecodeError as e:
+        if e.start < len(head) - 4:  # more than a character cut off at the end
+            return ""
+    return ".txt"
+
+
+def quick_skip_reason(p: Path) -> str | None:
+    """Why a file will be skipped, judged without reading it (None: try to read it)."""
+    ext = real_ext(p)
     if p.is_dir():
-        return f"pakket ({ext})"
-    if ext in READABLE_EXT:
+        return f"pakket ({p.suffix.lower()})"
+    if ext in READABLE_EXT or not ext:  # no extension: sniffed when read
         return None
+    if ext == ".webloc":
+        url = webloc_url(p)
+        return f"link: {url}" if url else "link"
     if ext in AV_EXT:
         return "audio/video"
     if ext in ARCHIVE_EXT:
@@ -431,14 +505,19 @@ def quick_skip_reason(p: Path) -> str | None:
 
 
 def extract(p: Path, opts) -> Extract:
-    ext = p.suffix.lower()
     reason = quick_skip_reason(p)
     if reason:
         return Extract("skip", reason=reason)
+    ext = real_ext(p) or sniff_ext(p)
+    if not ext:
+        return Extract("skip", reason="onbekend type (geen extensie)")
     if ext == ".pdf":
         return from_pdf(p, opts.scanpaginas)
     if ext in (".docx", ".docm"):
-        return from_docx(p)
+        try:
+            return from_docx(p)
+        except zipfile.BadZipFile:
+            return from_broken_docx(p)
     if ext == ".pptx":
         return from_pptx(p)
     if ext in (".xlsx", ".xlsm"):
@@ -576,6 +655,51 @@ def log_event(uit: Path, **event) -> None:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
+def remembered(uit: Path, pid: str) -> tuple[dict[str, str], dict[str, str]]:
+    """From log.jsonl, written by this script version: sha256 -> reason for files
+    that failed with this prompt, and for files that cannot be read at all."""
+    failed: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+    try:
+        lines = open(uit / "log.jsonl", encoding="utf-8").read().splitlines()
+    except OSError:
+        return failed, skipped
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        sha = e.get("sha256")
+        if e.get("versie") != SCRIPT_VERSION or not sha:
+            continue
+        if e.get("actie") == "overgeslagen":
+            skipped[sha] = e.get("reden", "")
+        elif e.get("prompt") != pid:
+            continue
+        elif e.get("actie") == "fout":
+            failed[sha] = e.get("reden", "")
+        elif e.get("actie") == "samengevat":
+            failed.pop(sha, None)
+    return failed, skipped
+
+
+def take_lock(uit: Path):
+    """Hold <uit>/run.lock for as long as this run lives; the OS frees it on exit."""
+    f = open(uit / "run.lock", "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        other = f.read().strip()
+        sys.exit(f"Er draait al een run op deze uitvoermap{f' (pid {other})' if other else ''}. "
+                 "Stop die eerst, bijvoorbeeld met Ctrl-C in dat venster.")
+    f.seek(0)
+    f.truncate()
+    f.write(str(os.getpid()))
+    f.flush()
+    return f
+
+
 # --- prompt -------------------------------------------------------------------
 
 def load_rubrieken(arg: str | None) -> list[tuple[int, str]]:
@@ -684,6 +808,21 @@ def clean_answer(text: str) -> str:
     return text.strip()
 
 
+REPEAT_RES = (
+    re.compile(r"(\b\w+\b)(?:\W+\1\b){8,}", re.I),               # "de de de de ..."
+    re.compile(r"(\b\w+\W+\w+\b)(?:\W+\1\b){5,}", re.I),          # "en de en de ..."
+    re.compile(r"^(.{3,}?)[ \t]*\n(?:[ \t]*\1[ \t]*\n){3,}", re.M),  # the same line over and over
+)
+
+
+def trim_repetition(text: str) -> tuple[str, bool]:
+    """Cut off a tail where the model got stuck repeating itself."""
+    starts = [m.start() for rx in REPEAT_RES if (m := rx.search(text))]
+    if not starts:
+        return text, False
+    return text[:min(starts)].rstrip() + "\n[... herhaling afgekapt ...]", True
+
+
 def parse_fields(text: str, rubrieken) -> dict:
     lines = text.splitlines()
     found: dict[str, str] = {}
@@ -739,10 +878,12 @@ def normalize_host(h: str) -> str:
 
 
 class Ollama:
-    def __init__(self, host: str, model: str, num_ctx: int):
+    def __init__(self, host: str, model: str, num_ctx: int, max_out: int, timeout: int):
         self.host = host
         self.model = model
         self.num_ctx = num_ctx
+        self.max_out = max_out    # pieces (about tokens) per answer
+        self.timeout = timeout    # seconds per answer
         self.send_think = True  # dropped if the model refuses the think flag
 
     def _request(self, path: str, payload: dict | None = None, timeout: float = 60):
@@ -764,6 +905,40 @@ class Ollama:
             have = ", ".join(sorted(names)) or "geen"
             sys.exit(f"Model {self.model} staat niet in Ollama (wel: {have}). Eerst: ollama pull {self.model}")
 
+    def _stream(self, payload: dict) -> tuple[str, dict]:
+        """Read a streamed answer; cut it off at max_out pieces or after timeout seconds.
+
+        Closing the connection makes Ollama stop generating, so a model that keeps
+        repeating itself costs at most one capped answer.
+        """
+        req = urllib.request.Request(self.host + "/api/chat", data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+        deadline = time.monotonic() + self.timeout
+        parts: list[str] = []
+        pieces = 0
+        last: dict = {}
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                chunk = json.loads(line)
+                if chunk.get("error"):
+                    raise RuntimeError(f"Ollama: {chunk['error']}")
+                msg = chunk.get("message") or {}
+                if msg.get("content"):
+                    parts.append(msg["content"])
+                if msg.get("content") or msg.get("thinking"):
+                    pieces += 1
+                if chunk.get("done"):
+                    last = chunk
+                    break
+                if pieces >= self.max_out:
+                    last = {"done_reason": "length"}
+                    break
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"te lang bezig (meer dan {self.timeout} s)")
+        return "".join(parts), last
+
     def chat(self, system: str, user: str, images: list) -> tuple[str, dict]:
         msg = {"role": "user", "content": user}
         if images:
@@ -771,9 +946,10 @@ class Ollama:
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, msg],
-            "stream": False,
+            "stream": True,
             "keep_alive": "30m",
-            "options": {"num_ctx": self.num_ctx, "temperature": 0.2},
+            "options": {"num_ctx": self.num_ctx, "temperature": 0.2,
+                        "num_predict": self.max_out, "repeat_penalty": 1.1},
         }
         for attempt in range(3):
             if self.send_think:
@@ -781,8 +957,7 @@ class Ollama:
             else:
                 payload.pop("think", None)
             try:
-                res = self._request("/api/chat", payload, timeout=3600)
-                return (res.get("message") or {}).get("content") or "", res
+                return self._stream(payload)
             except urllib.error.HTTPError as e:
                 body = e.read().decode("utf-8", "replace")
                 if self.send_think and "think" in body.lower():
@@ -832,7 +1007,8 @@ def write_index(uit: Path, src: Path, model: str, pid: str, vraag, rubrieken,
         if folder != current:
             md += ["", f"### {folder or '(hoofdmap)'}", ""]
             current = folder
-        parts = [f"`{name}`", m.get("datum") or "-", m.get("soort") or "-", m.get("kort") or "-"]
+        kort = (m.get("kort") or "-") + (" (antwoord afgekapt)" if m.get("afgekapt") else "")
+        parts = [f"`{name}`", m.get("datum") or "-", m.get("soort") or "-", kort]
         if vraag:
             r = m.get("relevant")
             parts.append("R: " + ("ja" if r is True else "nee" if r is False else "?"))
@@ -853,7 +1029,7 @@ def write_index(uit: Path, src: Path, model: str, pid: str, vraag, rubrieken,
         if e["status"] == "ok":
             m = store.meta.get(e["brief"], {})
             for k in ("datum", "soort", "van", "aan", "kort", "relevant", "waarom", "rubrieken",
-                      "gelezen", "ingekort"):
+                      "gelezen", "ingekort", "afgekapt"):
                 if k in m:
                     row[k] = m[k]
             row["briefje"] = f"inhoud/{e['brief']}.md"
@@ -904,6 +1080,10 @@ def dry_run(src: Path, files: list[Path], args) -> None:
           f"{counts['afbeelding']} als afbeelding, {counts['overgeslagen']} overgeslagen, {counts['fout']} fout")
 
 
+def minutes_text(minutes: float) -> str:
+    return f"{minutes / 60:.1f} uur" if minutes >= 90 else f"{minutes:.0f} min"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description="Vat alle documenten in een map samen met een lokaal model (Ollama). "
@@ -917,6 +1097,12 @@ def main() -> None:
     ap.add_argument("--max", type=int, default=0, help="stop na zoveel nieuwe samenvattingen (0 = alles)")
     ap.add_argument("--alleen-lezen", action="store_true",
                     help="alleen tekst uit de bestanden halen en tellen: geen model, er wordt niets geschreven")
+    ap.add_argument("--opnieuw-fouten", action="store_true",
+                    help="stukken die bij een eerdere run misgingen opnieuw proberen")
+    ap.add_argument("--max-uit", type=int, default=1200,
+                    help="een antwoord stopt na zoveel tokens (standaard 1200)")
+    ap.add_argument("--timeout", type=int, default=600,
+                    help="na zoveel seconden geeft hij een stuk op en gaat door (standaard 600)")
     ap.add_argument("--ctx", type=int, default=32768, help="contextlengte in tokens (standaard 32768)")
     ap.add_argument("--max-tekens", type=int, default=80000,
                     help="langere stukken gaan mee als begin en eind (standaard 80000 tekens)")
@@ -941,87 +1127,113 @@ def main() -> None:
         dry_run(src, files, args)
         return
 
-    client = Ollama(normalize_host(args.host), args.model, args.ctx)
+    client = Ollama(normalize_host(args.host), args.model, args.ctx, args.max_uit, args.timeout)
     client.check()
     (uit / "inhoud").mkdir(parents=True, exist_ok=True)
+    run_lock = take_lock(uit)
     hashes = HashCache(uit / "hashes.json")
     store = Store(uit / "inhoud")
-    log_event(uit, gebeurtenis="start", bron=str(src), model=args.model, prompt=pid,
-              vraag=args.vraag, rubrieken=len(rubrieken), achtergrond=achtergrond, bestanden=len(files))
-    print(f"{len(files)} bestanden in {src}\nnaar {uit}\nmodel {args.model} · prompt {pid}\n")
+    failures, unreadable = remembered(uit, pid)
+    if args.opnieuw_fouten:
+        failures = {}
+    n = len(files)
+    print(f"{nl_number(n)} bestanden in {src}\nnaar {uit}\nmodel {args.model} · prompt {pid}\n")
 
-    entries: list[dict] = []
-    new = 0
-    llm_seconds = 0.0
-    interrupted = False
-    n, w = len(files), len(str(len(files)))
-
-    def finish_without_work(p: Path) -> dict:
-        """Status for a file we do not process now, from the hash cache only."""
-        rel = p.relative_to(src).as_posix()
-        reason = quick_skip_reason(p)
-        if reason:
-            return {"pad": rel, "status": "overgeslagen", "reden": reason}
-        try:
-            sha = hashes.lookup(rel, p.stat())
-        except OSError:
-            sha = None
-        base = store.find(sha, pid) if sha else None
-        return {"pad": rel, "status": "ok", "brief": base} if base else {"pad": rel, "status": "nog te doen"}
-
-    i = 0
+    # First sort every file into: done, skipped, failed before, or still to do.
+    entries: dict[str, dict] = {}
+    todo = []
     try:
-        for i, p in enumerate(files, 1):
+        for p in files:
             rel = p.relative_to(src).as_posix()
             reason = quick_skip_reason(p)
             if reason:
-                entries.append({"pad": rel, "status": "overgeslagen", "reden": reason})
+                entries[rel] = {"pad": rel, "status": "overgeslagen", "reden": reason}
                 continue
             try:
                 st = p.stat()
-                sha, fresh = hashes.get(rel, p, st)
+                sha, _ = hashes.get(rel, p, st)
             except OSError as e:
-                entries.append({"pad": rel, "status": "fout", "reden": f"niet te lezen: {e}"})
+                entries[rel] = {"pad": rel, "status": "fout", "reden": f"niet te lezen: {e}"}
                 continue
             base = store.find(sha, pid)
             if base:
-                entries.append({"pad": rel, "status": "ok", "brief": base})
-                continue
+                entries[rel] = {"pad": rel, "status": "ok", "brief": base}
+            elif sha in unreadable:
+                entries[rel] = {"pad": rel, "status": "overgeslagen", "reden": unreadable[sha]}
+            elif sha in failures:
+                entries[rel] = {"pad": rel, "status": "fout", "reden": f"eerder mislukt: {failures[sha]}"}
+            else:
+                entries[rel] = {"pad": rel, "status": "nog te doen"}
+                todo.append((p, rel, st, sha))
+    except KeyboardInterrupt:
+        hashes.save()
+        sys.exit("\nGestopt tijdens het tellen; er is nog niets samengevat.")
+    hashes.save()
+
+    def tally() -> dict[str, int]:
+        return {s: sum(1 for e in entries.values() if e["status"] == s)
+                for s in ("ok", "nog te doen", "overgeslagen", "fout")}
+
+    count = tally()
+    print(f"klaar {nl_number(count['ok'])} · overgeslagen {nl_number(count['overgeslagen'])} · "
+          f"eerder mislukt {nl_number(count['fout'])}"
+          + (" (opnieuw proberen: --opnieuw-fouten)" if count["fout"] else "")
+          + f" · te doen {nl_number(len(todo))}\n")
+    log_event(uit, gebeurtenis="start", versie=SCRIPT_VERSION, bron=str(src), model=args.model, prompt=pid,
+              vraag=args.vraag, rubrieken=len(rubrieken), achtergrond=achtergrond, bestanden=n,
+              klaar=count["ok"], te_doen=len(todo), eerder_mislukt=count["fout"])
+
+    def fail(rel: str, sha: str, reason: str) -> None:
+        entries[rel] = {"pad": rel, "status": "fout", "reden": reason}
+        log_event(uit, pad=rel, sha256=sha, actie="fout", versie=SCRIPT_VERSION, prompt=pid, reden=reason)
+
+    new = 0
+    llm_seconds = 0.0
+    interrupted = False
+    t, w = len(todo), len(str(len(todo)))
+    try:
+        for k, (p, rel, st, sha) in enumerate(todo, 1):
             if args.max and new >= args.max:
-                entries.append({"pad": rel, "status": "nog te doen"})
+                break
+            print(f"[{k:>{w}}/{t}] {rel}", end="", flush=True)
+            base = store.find(sha, pid)
+            if base:  # same content as a file done earlier in this run
+                entries[rel] = {"pad": rel, "status": "ok", "brief": base}
+                print(" · zelfde inhoud als een eerder stuk")
                 continue
             try:
                 ex = read_for_model(p, args)
             except Exception as e:
-                entries.append({"pad": rel, "status": "fout", "reden": f"kon niet lezen: {e}"})
-                log_event(uit, pad=rel, sha256=sha, actie="fout", reden=f"kon niet lezen: {e}")
-                print(f"[{i:>{w}}/{n}] {rel} · fout bij lezen: {e}")
+                fail(rel, sha, f"kon niet lezen: {e}")
+                print(f" · fout bij lezen: {e}")
                 continue
             if ex.kind == "skip":
-                entries.append({"pad": rel, "status": "overgeslagen", "reden": ex.reason})
-                if fresh:  # unchanged files were logged when first seen
-                    log_event(uit, pad=rel, sha256=sha, actie="overgeslagen", reden=ex.reason)
+                entries[rel] = {"pad": rel, "status": "overgeslagen", "reden": ex.reason}
+                log_event(uit, pad=rel, sha256=sha, actie="overgeslagen", versie=SCRIPT_VERSION, reden=ex.reason)
+                print(f" · overgeslagen: {ex.reason}")
                 continue
-
+            print(f" · {ex.note} …", end="", flush=True)
             t0 = time.time()
             try:
                 answer, res = client.chat(system, build_user(rel, st.st_mtime, ex), ex.images)
-            except RuntimeError as e:
-                entries.append({"pad": rel, "status": "fout", "reden": str(e)})
-                log_event(uit, pad=rel, sha256=sha, actie="fout", reden=str(e))
-                print(f"[{i:>{w}}/{n}] {rel} · fout: {e}")
+            except OllamaDown:
+                raise
+            except Exception as e:
+                fail(rel, sha, str(e))
+                print(f" fout: {e}")
                 continue
             secs = time.time() - t0
-            answer = clean_answer(answer)
-            if not answer:
-                entries.append({"pad": rel, "status": "fout", "reden": "leeg antwoord van het model"})
-                log_event(uit, pad=rel, sha256=sha, actie="fout", reden="leeg antwoord")
+            answer, looped = trim_repetition(clean_answer(answer))
+            cut = looped or res.get("done_reason") == "length"
+            if not answer.strip():
+                fail(rel, sha, "leeg antwoord van het model")
+                print(" fout: leeg antwoord")
                 continue
 
             meta = parse_fields(answer, rubrieken)
             meta.update({
                 "pad": rel, "sha256": sha, "prompt": pid, "model": args.model,
-                "gelezen": ex.note, "ingekort": ex.clipped, "seconden": round(secs, 1),
+                "gelezen": ex.note, "ingekort": ex.clipped, "afgekapt": cut, "seconden": round(secs, 1),
                 "tokens_in": res.get("prompt_eval_count"), "tokens_uit": res.get("eval_count"),
                 "tijd": dt.datetime.now().isoformat(timespec="seconds"),
             })
@@ -1029,43 +1241,40 @@ def main() -> None:
                 f"# {rel}", "",
                 f"- Bron: `{p}`",
                 f"- Gelezen: {ex.note}" + (" (ingekort: begin en eind)" if ex.clipped else ""),
-                f"- Model: {args.model} · prompt {pid} · {dt.datetime.now():%Y-%m-%d %H:%M} · {secs:.0f} s",
+                f"- Model: {args.model} · prompt {pid} · {dt.datetime.now():%Y-%m-%d %H:%M} · {secs:.0f} s"
+                + (" · antwoord afgekapt" if cut else ""),
                 f"- SHA-256: `{sha}`",
                 "", answer, "",
             ])
             base = store.add(f"{safe_stem(p.stem)} - {sha[:10]}-{pid}", meta, markdown)
-            entries.append({"pad": rel, "status": "ok", "brief": base})
-            log_event(uit, pad=rel, sha256=sha, actie="samengevat", seconden=round(secs, 1),
-                      gelezen=ex.note, brief=base)
+            entries[rel] = {"pad": rel, "status": "ok", "brief": base}
+            log_event(uit, pad=rel, sha256=sha, actie="samengevat", versie=SCRIPT_VERSION, prompt=pid,
+                      seconden=round(secs, 1), gelezen=ex.note, afgekapt=cut, brief=base)
             new += 1
             llm_seconds += secs
-            eta = llm_seconds / new * (n - i) / 60
-            print(f"[{i:>{w}}/{n}] {rel} · {ex.note} · {secs:.0f} s · "
-                  f"{meta.get('soort') or '-'} · {meta.get('datum') or '-'} · {meta.get('kort') or '-'}"
-                  + (f"  (nog hooguit ~{eta:.0f} min)" if n - i else ""))
+            left = t - k
+            print(f" {secs:.0f} s · {meta.get('soort') or '-'} · {meta.get('datum') or '-'} · "
+                  f"{meta.get('kort') or '-'}" + (" (afgekapt)" if cut else "")
+                  + (f"  (nog ~{minutes_text(llm_seconds / new * left / 60)})" if left else ""))
             if new % 20 == 0:
-                hashes.save()
-                write_index(uit, src, args.model, pid, args.vraag, rubrieken,
-                            entries + [finish_without_work(q) for q in files[i:]], store, False)
+                write_index(uit, src, args.model, pid, args.vraag, rubrieken, list(entries.values()), store, False)
     except KeyboardInterrupt:
         interrupted = True
         print("\nGestopt. Wat klaar is, blijft bewaard; een volgende run gaat verder.")
     except OllamaDown as e:
         interrupted = True
         print(f"\nOllama reageert niet meer ({e}). Wat klaar is, blijft bewaard.")
-    if interrupted:
-        done = {e["pad"] for e in entries}
-        entries += [finish_without_work(q) for q in files if q.relative_to(src).as_posix() not in done]
 
-    hashes.save()
-    write_index(uit, src, args.model, pid, args.vraag, rubrieken, entries, store, interrupted)
-    count = {s: sum(1 for e in entries if e["status"] == s) for s in ("ok", "nog te doen", "overgeslagen", "fout")}
-    log_event(uit, gebeurtenis="einde", nieuw=new, klaar=count["ok"], nog_te_doen=count["nog te doen"],
-              overgeslagen=count["overgeslagen"], fout=count["fout"], onderbroken=interrupted,
-              seconden_model=round(llm_seconds))
-    print(f"\nNieuw {new} · klaar {count['ok']} van {n} · nog te doen {count['nog te doen']} · "
-          f"overgeslagen {count['overgeslagen']} · fout {count['fout']}")
+    write_index(uit, src, args.model, pid, args.vraag, rubrieken, list(entries.values()), store, interrupted)
+    count = tally()
+    log_event(uit, gebeurtenis="einde", versie=SCRIPT_VERSION, nieuw=new, klaar=count["ok"],
+              nog_te_doen=count["nog te doen"], overgeslagen=count["overgeslagen"], fout=count["fout"],
+              onderbroken=interrupted, seconden_model=round(llm_seconds))
+    print(f"\nNieuw {nl_number(new)} · klaar {nl_number(count['ok'])} van {nl_number(n)} · "
+          f"nog te doen {nl_number(count['nog te doen'])} · overgeslagen {nl_number(count['overgeslagen'])} · "
+          f"fout {nl_number(count['fout'])}")
     print(f"Index: {uit / 'INDEX.md'}")
+    run_lock.close()
     if interrupted:
         sys.exit(130)
 
