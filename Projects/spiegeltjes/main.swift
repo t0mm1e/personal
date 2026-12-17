@@ -168,7 +168,8 @@ final class Cam: NSObject {
         panel.backgroundColor = .black
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        // .managed: shrinks along with the other windows in Mission Control instead of staying on top full size
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .managed]
         panel.ignoresMouseEvents = D.bool(forKey: "locked")
         panel.contentView = view
         view.cam = self
