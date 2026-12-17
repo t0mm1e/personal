@@ -15,7 +15,7 @@ for map in $MAPS; do
                 --exclude "/.inProgress.nosync/**" \
                 --exclude "/Boom/**" \
                 --exclude "/Infuse/**" \
-                --exclude "/Loom/**" \
+                --exclude "/Loom*/**" \
 		--exclude "*.crdownload" \
 		--exclude "*.download/**" \
                 --suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
