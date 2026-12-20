@@ -28,7 +28,13 @@ Good Judgement Open
   
 Instagram  
 [https://www.instagram.com/thomas.van.gulick](https://www.instagram.com/thomas.van.gulick)  
-  
+
+Ko-fi
+[https://ko-fi.com/t0mm1e](https://ko-fi.com/t0mm1e)
+
+Letterboxd  
+[https://letterboxd.com/t0mm1e](https://letterboxd.com/t0mm1e)  
+
 LinkedIn  
 [https://www.linkedin.com/in/thomasvangulick](https://www.linkedin.com/in/thomasvangulick/)  
   
@@ -40,7 +46,10 @@ Messenger
 
 OpenCollective
 [https://opencollective.com/benign-galactic-oversight-and-guidance](https://opencollective.com/benign-galactic-oversight-and-guidance)
-  
+
+Partyflock
+[https://partyflock.nl/user/2269:t0mm1e](https://partyflock.nl/user/2269:t0mm1e)
+
 PeerTube  
 [https://peertube.org/a/t0mm1e](https://peertube.org/a/t0mm1e)  
   
@@ -49,10 +58,7 @@ Read ai
   
 Reddit  
 [https://www.reddit.com/user/t0mm1e/](https://www.reddit.com/user/t0mm1e/)  
-  
-Letterboxd  
-[https://letterboxd.com/t0mm1e](https://letterboxd.com/t0mm1e)  
-  
+ 
 Slack  
 [https://t0mm1e.slack.com/team/U09A37Z37FB](https://t0mm1e.slack.com/team/U09A37Z37FB)  
   
