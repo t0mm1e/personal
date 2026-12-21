@@ -8,6 +8,11 @@ set -x -v
 MAPS="Movies Documents Desktop Downloads"
 
 for map in $MAPS; do
+	# rclone treats a destination it can't list as empty and uploads everything again
+	if ! rclone lsf "internxt:$map" > /dev/null; then
+		echo "Lijst van $map komt niet binnen, overgeslagen"
+		continue
+	fi
 	rclone sync \
 		~/$map internxt:$map \
                 --exclude ".DS_Store" \
@@ -22,6 +27,7 @@ for map in $MAPS; do
                 --min-age 1m \
                 --min-size 1B \
                 --links \
+		--retries 1 \
 		--progress \
 		--verbose
 done
