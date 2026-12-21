@@ -3,6 +3,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["requests", "yt-dlp"]
 # ///
+#
+# Conversation:
+# https://claude.ai/chat/a196aefd-b7ea-3aef-a493-78fdc908ec09
+
 """Download every video in a Hippo Video library, one at a time.
 
 Hippo's Download button asks /video/download/<id> for a signed S3 link that
