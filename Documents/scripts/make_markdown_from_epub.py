@@ -15,7 +15,9 @@ Uitgangspunt: niets uit het boek mag ongemerkt wegvallen. Pandoc laat uit
 zichzelf wél dingen weg, dus het script maakt de epub eerst 'pandoc-vast' en
 controleert achteraf of alle tekst is aangekomen:
 
-  1. stdin inlezen (de hele epub, het is een zip);
+  1. stdin inlezen (de hele epub, het is een zip). Vraagt die om een nieuwere
+     zip-versie dan 2.0, dan eerst opnieuw inpakken: pandoc weigert hem anders
+     ("This archive requires zip >= 2.0 to extract");
   2. OPF: staat die in een submap (OEBPS/, EPUB/, ...) en verwijst hij met
      '../' naar bestanden daarbuiten, dan gaat de OPF naar de root van de zip,
      met alle href's genormaliseerd en container.xml aangepast — pandoc plakt
@@ -618,6 +620,24 @@ def lees(raw):
     return raw.decode("utf-8", "surrogateescape"), anders
 
 
+def zip_voor_pandoc(data):
+    """Repack a zip that asks for a newer version than 2.0. Pandoc refuses those with "This archive
+    requires zip >= 2.0 to extract", even if only the label says 4.5 and nothing newer is used."""
+    zin = zipfile.ZipFile(io.BytesIO(data))
+    nodig = max((info.extract_version for info in zin.infolist()), default=0)
+    if nodig <= 20:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zout:
+        for oud in zin.infolist():
+            info = zipfile.ZipInfo(oud.filename, oud.date_time)     # fresh header, so without the old version
+            info.external_attr = oud.external_attr
+            info.compress_type = zipfile.ZIP_STORED if oud.filename == "mimetype" else zipfile.ZIP_DEFLATED
+            zout.writestr(info, zin.read(oud))
+    meld(f"opnieuw ingepakt als zip 2.0 (de epub vraagt om zip {nodig / 10}, dat leest pandoc niet)")
+    return out.getvalue()
+
+
 def maak_pandoc_vast(data, voetnoten=True):
     """Geef (epub-bytes, [(pad, blokken leestekst)] voor de controle, meldingen) terug."""
     zin = zipfile.ZipFile(io.BytesIO(data))
@@ -790,6 +810,7 @@ def main():
         die("invoer is geen epub (geen zip) — Adobe-DRM levert een .acsm, geen boek", 65)
     bron = []
     try:
+        data = zip_voor_pandoc(data)
         data, bron, meldingen = maak_pandoc_vast(data, voetnoten)
         for m in meldingen:
             meld(m)
