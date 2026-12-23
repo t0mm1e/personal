@@ -12,7 +12,10 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
-202612230816 [XXX]
+202612231914 MSD
+202612231914 {???}
+202612231822 https://youtube.com/live/aKtq52plNgU crosstrainen, Spider-Man Brand New Day
+202612230816 https://youtube.com/live/_lz9fLSRWvw
 202612230810 MSD
 202612222213 https://youtube.com/live/CIWG000ySaI zzzz
 202612221607 https://youtube.com/live/MV_qUtxss7Q
