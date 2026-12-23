@@ -12,7 +12,11 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
-202612221607 [NEVER_LOOSE_HOPE]
+202612230816 [XXX]
+202612230810 MSD
+202612222213 https://youtube.com/live/CIWG000ySaI zzzz
+202612221607 https://youtube.com/live/MV_qUtxss7Q
+202612221605 MSD
 202612221605 MSD
 202612221509 https://youtube.com/live/LN5vzlr_VTg crosstrainen, Spider-Man Brand New Day
 202612221417 sporten SportCity Enschede Boulevard
