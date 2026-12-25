@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Runs ~/Projects/watch_obs/watch_obs.py every 30 seconds: it warns when the OBS recording freezes,
+     or when the stream drops. -->
+<dict>
+	<key>Label</key>
+	<string>nl.t0mm1e.watch-obs</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec /usr/bin/python3 "$HOME/Projects/watch_obs/watch_obs.py" 2&gt;&gt;"$HOME/Library/Logs/watch-obs.log"</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>30</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
