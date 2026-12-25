@@ -12,7 +12,8 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
-202612250948 [SOON]
+202612251032 <NOT_YET>
+202612250948 https://youtube.com/live/z3CYH8GDiEc
 202612250716 https://youtube.com/live/CxueEZk5irA
 202612250715 MSD
 202612242248 https://youtube.com/live/eZsOaNW6OUw zzz
