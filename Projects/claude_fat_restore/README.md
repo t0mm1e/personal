@@ -10,15 +10,15 @@ Stop recording on the card first: anything new can overwrite what you want back.
 
 ```sh
 sudo dd if=/dev/rdisk4 bs=4m status=progress > mic.img
-```
-
-```sh
 ./restore_wavs_from_fat32.py mic.img                    # what can still be found
 ./restore_wavs_from_fat32.py mic.img --out restored     # write it to a new directory
 ./restore_wavs_from_fat32.py mic.img --compare backup   # check it against copies you still have
+./check_wavs.py restored                                # see whether the recordings are whole
 ```
 
 The image is only read. Python 3 is all it needs.
+
+`check_wavs.py` is of use on its own too: it names every recording in a directory that is empty, cut short, or holds something that cannot be sound.
 
 ## Why it works
 

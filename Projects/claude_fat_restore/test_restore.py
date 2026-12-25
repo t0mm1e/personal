@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from array import array
 
+from check_wavs import check
+
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "restore_wavs_from_fat32.py")
 SECTOR, CLUSTER, COUNT, RESERVED = 512, 4096, 1200, 32
 TABLE = -(-(COUNT + 2) * 4 // SECTOR)
@@ -145,6 +147,32 @@ class Restore(unittest.TestCase):
         self.assertEqual(run.stdout.count(", same as the copy"), 2, run.stdout)
         self.assertEqual(run.stdout.count("NOT the same as the copy"), 1, run.stdout)
         self.assertEqual(run.returncode, 1)
+
+
+class Check(unittest.TestCase):
+    def says(self, data, quick=False):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.wav")
+            with open(path, "xb") as f:
+                f.write(data)
+            return check(path, quick)
+
+    def test_whole(self):
+        self.assertEqual(self.says(recording(3, 1)), "")
+
+    def test_empty_or_cut_short(self):
+        self.assertEqual(self.says(b"", quick=True), "empty")
+        self.assertIn("5000 bytes are missing", self.says(recording(3, 1)[:-5000], quick=True))
+
+    def test_something_else_in_the_middle(self):
+        data = recording(3, 1)
+        self.assertIn("no sound in 1 x 32 KB, the first at 0:01.0",
+                      self.says(data[:200000] + bytes(512) + data[200512:]))
+
+    def test_two_pieces_swapped(self):
+        data, k = recording(3, 1), 1 << 15
+        a, b = data[5 * k:6 * k], data[9 * k:10 * k]
+        self.assertIn("jumps in the sound", self.says(data[:5 * k] + b + data[6 * k:9 * k] + a + data[10 * k:]))
 
 
 if __name__ == "__main__":
