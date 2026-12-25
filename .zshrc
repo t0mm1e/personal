@@ -169,3 +169,5 @@ alias rgrep='rg --sort=modified --smart-case'
 
 # Remove temporary 'backup' files (`joe` creates these, and maybe others)
 alias rm~='rm -v *~'
+
+alias start_claude_science='~/.local/bin/claude remote-control --only-plugins claude-science'
