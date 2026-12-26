@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Runs ~/Projects/transcribe_mic_pro/transcribe_mic_pro.py every night at 03:00: it has MacWhisper transcribe the
+     new MIC PRO recordings. By way of a small app, because macOS gives a bare script no access to Documents and the
+     NAS. If the Mac is asleep at 03:00, launchd starts it when the Mac wakes up. -->
+<dict>
+	<key>Label</key>
+	<string>nl.t0mm1e.transcribe-mic-pro</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec "$HOME/Projects/transcribe_mic_pro/Transcribe MIC PRO.app/Contents/MacOS/applet"</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+</dict>
+</plist>
