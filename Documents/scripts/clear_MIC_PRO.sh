@@ -21,12 +21,13 @@ case "$SRC" in
 	*) echo "not a MIC PRO, nothing done: $SRC"; exit 1 ;;
 esac
 
-# Remove a recording only if its copy exists and has the same size
+# Remove a recording only if its copy is the same, byte for byte. The size says little: every full half hour
+# has the same one, and all the microphones copy to one directory with only the time as a name
 shopt -s nullglob
 KEPT=0
 for WAV in "$SRC"/*.wav; do
 	COPY="$DST/${WAV##*/}"
-	if [ -f "$COPY" ] && [ "$(/usr/bin/stat -f %z "$WAV")" -eq "$(/usr/bin/stat -f %z "$COPY")" ]; then
+	if /usr/bin/cmp -s "$WAV" "$COPY"; then
 		rm "$WAV"
 	else
 		echo "kept, copy is missing or differs: $WAV"
