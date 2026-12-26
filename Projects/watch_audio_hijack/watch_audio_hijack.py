@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 LABEL = "nl.t0mm1e.watch-audio-hijack"
+WINDOW = f"^/usr/bin/osascript .*{LABEL}.popup$"  # finds the popup, but not a shell that happens to mention it
 SESSION = "LISTEN4EVER"
 STATE = Path.home() / f"Library/Caches/{LABEL}.json"
 JOURNAL = Path.home() / "Library/Logs/watch-audio-hijack.log"
@@ -140,7 +141,7 @@ def write(text):
 
 
 def hide():
-    subprocess.run(["/usr/bin/pkill", "-f", f"{LABEL}.popup"])
+    subprocess.run(["/usr/bin/pkill", "-f", WINDOW])
 
 
 def show(title, text):
@@ -165,7 +166,7 @@ def main():
         return write(f"kon niet kijken: {error}")
     now = time.time()
     found = look(now, seen, state)
-    is_open = subprocess.run(["/usr/bin/pgrep", "-qf", f"{LABEL}.popup"]).returncode == 0
+    is_open = subprocess.run(["/usr/bin/pgrep", "-qf", WINDOW]).returncode == 0
     action = judge(now, found, state, is_open)
     if action == "show":
         write(f"{found[1]}: {found[2]}")
