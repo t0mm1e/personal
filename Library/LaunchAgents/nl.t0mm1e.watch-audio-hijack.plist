@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Runs ~/Projects/watch_audio_hijack/watch_audio_hijack.py every minute: it warns when Audio Hijack stops
+     recording, or records nothing but silence. -->
+<dict>
+	<key>Label</key>
+	<string>nl.t0mm1e.watch-audio-hijack</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec /usr/bin/python3 "$HOME/Projects/watch_audio_hijack/watch_audio_hijack.py" 2&gt;&gt;"$HOME/Library/Logs/watch-audio-hijack.log"</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
