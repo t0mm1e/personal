@@ -18,6 +18,11 @@
 # would skip one of each pair, so --no-unicode-normalization is set: both are
 # copied, as they are.
 #
+# BRAVESTORAGE now and then answers "directory not found" for a folder that
+# is there, when rclone asks for many folders at the same time: in 3 of 4
+# tries with 8 checkers, in none with 2. Hence --checkers 2, and no more
+# than the usual 4 transfers.
+#
 # When the copy is done, run it once more with --checksum: that compares
 # everything by MD5 and copies what is missing or different. A run that
 # copies nothing and ends without errors means HugeStorage has it all.
@@ -40,7 +45,7 @@ for map in $MAPS; do
 	rclone copy \
 		"ugreen:/home/$TREE/$map" "hugestorage:/home/$TREE/$map" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
-		--transfers 8 \
+		--checkers 2 \
 		--no-unicode-normalization \
 		--log-file "$LOG" \
 		--progress \
