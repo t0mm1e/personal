@@ -12,6 +12,12 @@
 # each remote gets its own path override here: one --sftp-path-override flag
 # would count for both.
 #
+# BRAVESTORAGE has names with an accent twice: once with the accent in the
+# letter (one character) and once with the accent after it (two characters).
+# The two can hold different files. rclone takes them for the same name and
+# would skip one of each pair, so --no-unicode-normalization is set: both are
+# copied, as they are.
+#
 # When the copy is done, run it once more with --checksum: that compares
 # everything by MD5 and copies what is missing or different. A run that
 # copies nothing and ends without errors means HugeStorage has it all.
@@ -35,6 +41,7 @@ for map in $MAPS; do
 		"ugreen:/home/$TREE/$map" "hugestorage:/home/$TREE/$map" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--transfers 8 \
+		--no-unicode-normalization \
 		--log-file "$LOG" \
 		--progress \
 		--verbose \
