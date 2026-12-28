@@ -10,6 +10,7 @@ before. OBS counts them as it goes, but only says so in its own window, and in i
 launchd keeps this running (~/Library/LaunchAgents/nl.t0mm1e.watch-obs.plist). Every 10 seconds it asks OBS for that
 count, over the WebSocket server of OBS (Tools > WebSocket Server Settings). It also reads the newest OBS log, because
 that tells whether a stream dropped or was stopped by hand. It never changes anything in OBS or in its files.
+If the settings of that server change during a recording, OBS has to be restarted: its recorder holds on to the port.
 
 If the server does not answer, it looks at the last seconds of the recording itself. That misses part of the stutters,
 because a stuttering picture can look just like a quiet screen.
@@ -32,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -112,23 +114,32 @@ class Link:
         data, self.rest = self.rest[:size], self.rest[size:]
         return data
 
+    def hear(self):
+        """What OBS says next, or None if that is not a message."""
+        kind, size = self.take(2)
+        if size > 125:
+            size = int.from_bytes(self.take(2 if size == 126 else 8), "big")
+        data = self.take(size)
+        if kind & 15 == 8:
+            if data[:2] == (4009).to_bytes(2, "big"):
+                raise WrongPassword("het wachtwoord klopt niet")
+            raise ConnectionError("OBS verbrak de verbinding")
+        if kind & 15 == 9:  # a ping wants a pong
+            self.put(10, data)
+        return json.loads(data)["d"] if kind & 15 == 1 else None
+
     def receive(self):
         while True:
-            kind, size = self.take(2)
-            if size > 125:
-                size = int.from_bytes(self.take(2 if size == 126 else 8), "big")
-            data = self.take(size)
-            if kind & 15 == 1:
-                return json.loads(data)["d"]
-            if kind & 15 == 8:
-                if data[:2] == (4009).to_bytes(2, "big"):
-                    raise WrongPassword("het wachtwoord klopt niet")
-                raise ConnectionError("OBS verbrak de verbinding")
+            message = self.hear()
+            if message is not None:
+                return message
+
+    def put(self, kind, data):
+        size = bytes([128 | len(data)]) if len(data) < 126 else bytes([254]) + len(data).to_bytes(2, "big")
+        self.line.sendall(bytes([128 | kind]) + size + bytes(4) + data)  # the mask is zeros, so data stays as it is
 
     def send(self, op, data):
-        text = json.dumps({"op": op, "d": data}).encode()
-        size = bytes([128 | len(text)]) if len(text) < 126 else bytes([254]) + len(text).to_bytes(2, "big")
-        self.line.sendall(b"\x81" + size + bytes(4) + text)  # the mask is four zeros, so the text stays as it is
+        self.put(1, json.dumps({"op": op, "d": data}).encode())
 
     def ask(self, what):
         self.send(6, {"requestType": what, "requestId": what})
@@ -176,6 +187,16 @@ class Links:
             # not too often: OBS announces every connection and failed login, and a Mac that is asleep keeps us waiting
             self.later[host] = now + (600 if isinstance(error, WrongPassword) else 0 if link and link.last else 30)
             return None
+
+    def wait(self, until):
+        """Waits for the next round, but answers a goodbye at once: OBS hangs up to 5 seconds until that is done."""
+        while time.time() < until:
+            hosts = {link.line: host for host, link in self.open.items()}
+            for line in select.select(list(hosts), [], [], max(0, until - time.time()))[0]:
+                try:
+                    self.open[hosts[line]].hear()
+                except (OSError, ValueError, KeyError):
+                    self.open.pop(hosts[line]).line.close()
 
 
 def password():
@@ -290,7 +311,8 @@ def here(now, obs, alive, s, seen, size, look):
         return say
     s["mute"] = None if seen else s["mute"] or now
     if s["mute"] and now - s["mute"] >= MUTE:
-        text = "Ik kijk nu naar het beeld zelf, en dat mist een deel van de haperingen. Staat de WebSocket-server aan?"
+        text = "Ik kijk nu naar het beeld zelf, en dat mist een deel van de haperingen. "
+        text += "Zet de WebSocket-server aan, of start OBS opnieuw als die al aan staat."
         say.append((f"mute {s['mute']}", "notification", "OBS geeft geen antwoord", text))
 
     if s["path"] != obs.path:
@@ -459,7 +481,7 @@ def watch(hosts):
         if saved != json.dumps(state):
             saved = json.dumps(state)
             STATE.write_text(saved)
-        time.sleep(max(1, now + ROUND - time.time()))
+        links.wait(max(now + ROUND, time.time() + 1))
 
 
 def main():
