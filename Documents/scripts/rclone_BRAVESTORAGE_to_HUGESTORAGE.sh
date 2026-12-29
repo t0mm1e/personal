@@ -7,10 +7,16 @@
 # already on HugeStorage but differs is kept there as <name>.backup_<date>.
 # The script can be stopped and started again, it goes on where it was.
 #
-# The data goes through this Mac, the MD5 of every file is compared on the
-# NASes themselves. Both show other paths over SFTP than in their shell, so
-# each remote gets its own path override here: one --sftp-path-override flag
-# would count for both.
+# The data goes through this Mac. rclone compares size and time here, not
+# MD5 (--ignore-checksum): for an MD5 it runs md5sum over SSH once per file,
+# and HugeStorage writes every one of those in its connection log as a
+# login, about 140 a second for small files. To compare by MD5, make a list
+# on each NAS with make_md5_list_from_NAS.sh, in one session, and compare
+# the lists.
+#
+# Both NASes show other paths over SFTP than in their shell, so each remote
+# gets its own path override here, for when rclone does use the shell: one
+# --sftp-path-override flag would count for both.
 #
 # BRAVESTORAGE has names with an accent twice: once with the accent in the
 # letter (one character) and once with the accent after it (two characters).
@@ -23,13 +29,11 @@
 # tries with 8 checkers, in none with 2. Hence --checkers 2, and no more
 # than the usual 4 transfers.
 #
-# When the copy is done, run it once more with --checksum: that compares
-# everything by MD5 and copies what is missing or different. A run that
-# copies nothing and ends without errors means HugeStorage has it all.
+# When the copy is done, run it once more: a run that copies nothing means
+# every file is on HugeStorage with the same size and time.
 #
 # Extra rclone flags are passed on, e.g.:
 #   ./rclone_BRAVESTORAGE_to_HUGESTORAGE.sh --dry-run
-#   ./rclone_BRAVESTORAGE_to_HUGESTORAGE.sh --checksum
 
 set -x -v
 
@@ -46,6 +50,7 @@ for map in $MAPS; do
 		"ugreen:/home/$TREE/$map" "hugestorage:/home/$TREE/$map" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--checkers 2 \
+		--ignore-checksum \
 		--no-unicode-normalization \
 		--log-file "$LOG" \
 		--progress \
