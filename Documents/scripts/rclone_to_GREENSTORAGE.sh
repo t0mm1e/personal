@@ -26,8 +26,8 @@ for map in \
 	Movies \
 ; do
 	rclone sync \
-		~/$map ugreen:/home/Thomas\ Mac\ Studio/Users/thomas/$map \
-		--sftp-path-override "/home/t0mm2e/Thomas Mac Studio/Users/thomas/$map" \
+		~/$map greenstorage:/home/Thomas\ Mac\ Studio/Users/thomas/$map \
+		--sftp-path-override "/home/t0mm1e/Thomas Mac Studio/Users/thomas/$map" \
 		--exclude ".DS_Store" \
 		--exclude "*.backup_*" \
 		--exclude "/.inProgress.nosync/**" \
@@ -40,5 +40,6 @@ for map in \
 		--min-age 1m \
 		--links \
 		--progress \
-		--verbose
+		--verbose \
+		"$@"
 done
