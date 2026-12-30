@@ -5,9 +5,10 @@ After a restart of the Mac, Audio Hijack opens by itself, but its session only r
 open looks fine, so a stopped session can go unnoticed for hours.
 
 launchd starts this every minute (~/Library/LaunchAgents/nl.t0mm1e.watch-audio-hijack.plist). It asks lsof which
-recording Audio Hijack has open and how big that is, because macOS keeps launchd out of iCloud Drive, where the
+recordings Audio Hijack has open and how big they are, because macOS keeps launchd out of iCloud Drive, where the
 recordings are. The size tells enough: ALAC squeezes silence to almost nothing, so a recording that hardly grows has
-no signal. It never touches Audio Hijack or its files.
+no signal. Every open recording counts: when one reaches 2 GB, Audio Hijack goes on in a new file and keeps the full
+one open for minutes. It never touches Audio Hijack or its files.
 
 The popup is a small window in the top right corner. It is not a notification, because those stay out of sight while
 Do Not Disturb is on. It does not take the focus, and it goes away by itself when the recording is fine again.
@@ -79,18 +80,17 @@ function run(argv) {
 
 
 def recording():
-    """What Audio Hijack is writing now: (is it open, path, size). Path and size are None if there is no recording."""
+    """The recordings Audio Hijack has open: (is it open, {path: size}). The dict is empty if it records nothing."""
     pid = subprocess.run(["/usr/bin/pgrep", "-x", "Audio Hijack"], stdout=subprocess.PIPE).stdout.decode().split()
     if not pid:
-        return False, None, None
+        return False, {}
     # -b: do not wait for network drives that are gone
     command = ["/usr/sbin/lsof", "-b", "-w", "-p", ",".join(pid), "-Fsn"]
     out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30).stdout.decode()
     if not out:
         raise RuntimeError("lsof said nothing")
     files = re.findall(r"^s(\d+)\nn(/.*\.(?:mp4|m4a|aiff|wav|caf|flac|mp3))$", out, re.M)
-    size, path = max(files, key=lambda f: int(f[0]), default=(None, None))
-    return True, path, int(size) if size else None
+    return True, {path: int(size) for size, path in files}
 
 
 def trouble(now, alive, growing, rate, written):
@@ -112,13 +112,16 @@ def trouble(now, alive, growing, rate, written):
 
 def look(now, seen, state):
     """Compares what is open now with the round before. Keeps track in state, and returns what is wrong, or None."""
-    alive, path, size = seen
-    same = path == state["path"]
-    growing = path is not None and (not same or size > state["size"])
-    rate = (size - state["size"]) / (now - state["at"]) if growing and same and now > state["at"] else None
+    alive, files = seen
+    before = state["files"]
+    # not just the biggest one: a recording that is full stays open for minutes, next to the one that grows
+    new = any(path not in before for path in files)
+    grown = sum(max(size - before[path], 0) for path, size in files.items() if path in before)
+    growing = new or grown > 0
+    rate = grown / (now - state["at"]) if grown and not new and now > state["at"] else None
     if growing:
         state["written"] = now
-    state.update(path=path, size=size, at=now)
+    state.update(files=files, at=now)
     return trouble(now, alive, growing, rate, state["written"])
 
 
@@ -156,9 +159,10 @@ def show(title, text):
 def main():
     if "--test" in sys.argv:
         return show("Test van watch_audio_hijack", "Er is niets aan de hand, je mag me wegklikken.")
-    state = {"path": None, "size": 0, "at": 0, "written": None, "kind": None, "since": 0, "shown": 0}
+    state = {"files": {}, "at": 0, "written": None, "kind": None, "since": 0, "shown": 0}
     try:
-        state.update(json.loads(STATE.read_text()))
+        kept = json.loads(STATE.read_text())
+        state.update({key: kept[key] for key in state if key in kept})  # an older version kept other things
     except (OSError, ValueError):
         pass  # the first round, or a file that was cut off
     try:
