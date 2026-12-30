@@ -13,6 +13,7 @@ import argparse
 import os
 import struct
 import sys
+from array import array
 
 from restore_wavs_from_fat32 import is_sound, jumps, read_header
 
@@ -51,7 +52,11 @@ def check(path, quick=False):
         if quick or (wav.kind, wav.bits) != (3, 32):
             return ""
         file = Plain(f)
-        odd = [at for at in range(wav.start, wav.end, file.cluster)
+        # a recorder can start with a few milliseconds of zeros, before the sound comes in
+        first = file.read(wav.start, file.cluster)
+        first = array("f", first[:len(first) // 4 * 4])
+        lead = next((i for i, x in enumerate(first) if x), len(first))
+        odd = [at for at in range(wav.start + 4 * lead, wav.end, file.cluster)
                if not is_sound(file.read(at, min(file.cluster, wav.end - at))[3::4])]
         if odd:
             seconds = (odd[0] - wav.start) / (wav.rate * wav.channels * 4)

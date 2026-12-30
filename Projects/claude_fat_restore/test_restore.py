@@ -160,6 +160,11 @@ class Check(unittest.TestCase):
     def test_whole(self):
         self.assertEqual(self.says(recording(3, 1)), "")
 
+    def test_zeros_before_the_sound_comes_in(self):
+        data = recording(3, 1)
+        for zero in (0.0, -0.0):
+            self.assertEqual(self.says(data[:44] + struct.pack("<f", zero) * 240 + data[1004:]), "")
+
     def test_empty_or_cut_short(self):
         self.assertEqual(self.says(b"", quick=True), "empty")
         self.assertIn("5000 bytes are missing", self.says(recording(3, 1)[:-5000], quick=True))
