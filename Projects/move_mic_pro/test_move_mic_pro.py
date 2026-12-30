@@ -234,6 +234,19 @@ class Test(unittest.TestCase):
         said = m.JOURNAL.read_text()
         self.assertEqual((said.count("gemaild"), said.count("geen mail: ")), (1, 3))
 
+    def test_the_button_closes_the_window(self):
+        sys.path.insert(0, str(Path(m.__file__).resolve().parents[1] / "watch_audio_hijack"))
+        from watch_audio_hijack import POPUP
+        click = """
+            const click = type => app.postEventAtStart(
+                $.NSEvent.mouseEventWithTypeLocationModifierFlagsTimestampWindowNumberContextEventNumberClickCountPressure(
+                    type, $.NSMakePoint(width - 54, 29), 0, 0, panel.windowNumber, $(), 0, 1, 1), false);
+            click(1); click(2);  // the left button goes down and up
+        """
+        script = POPUP.replace("$.NSBeep();", click)
+        command = ["/usr/bin/osascript", "-l", "JavaScript", "-e", script, "Test", "Ik verdwijn vanzelf.", "test"]
+        subprocess.run(command, check=True, timeout=10)  # it ends when the window closes
+
     def test_something_else_with_that_name(self):
         disk = self.plug_in()
         (disk / ".dev_info.json").unlink()

@@ -70,8 +70,9 @@ function run(argv) {
     panel.orderFrontRegardless;
     $.NSBeep();
     while (panel.isVisible) {
+        // 0xffffffff: every kind of event. NSUIntegerMax does not exist here, and then no click reaches the button.
         app.sendEvent(app.nextEventMatchingMaskUntilDateInModeDequeue(
-            $.NSUIntegerMax, $.NSDate.distantFuture, $.NSDefaultRunLoopMode, true));
+            0xffffffff, $.NSDate.distantFuture, $.NSDefaultRunLoopMode, true));
     }
 }
 """
