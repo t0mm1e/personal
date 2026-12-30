@@ -20,6 +20,11 @@
 # Two lists of the same folder on two NASes are the same when the copy is
 # complete. What is on the first but not, or not the same, on the second:
 #   LC_ALL=C comm -23 <(LC_ALL=C sort "<first list>") <(LC_ALL=C sort "<second list>")
+#
+# Once a daily sync runs to the second NAS, files there get other names
+# (.backup_<date>). Then compare only the MD5s. What is on the first and
+# nowhere on the second, whatever its name:
+#   awk 'NR == FNR { has[$1]; next } !($1 in has)' "<second list>" "<first list>"
 
 LISTS="${LISTS:-$HOME/Documents/NAS lists}"
 
