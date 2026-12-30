@@ -3,7 +3,7 @@
 
 https://claude.ai/chat/7de6cb58-508a-3a7d-bfad-8ef4f34919ce
 
-This does what Carbon Copy Cloner and clear_MIC_PRO.sh do together, with rclone move. For every recording, that
+This does what Carbon Copy Cloner and clear_MIC_PRO.sh did together, with rclone move. For every recording, that
 
   1. writes to GREENSTORAGE under a temporary name, <name>.<eight characters>.partial
   2. lets GREENSTORAGE calculate the MD5 of what it has, and compares that with what came from the microphone
@@ -27,9 +27,8 @@ usage:  move_mic_pro.py              every microphone that is plugged in
 mail:   goes to yourself, through Gmail. That needs an app password (https://myaccount.google.com/apppasswords) in the
         keychain. The next line asks for it, type it without the spaces. Without it there is no mail, the rest works.
         security add-generic-password -U -s nl.t0mm1e.move-mic-pro -a <your address> -w
-on:     first switch off the MIC PRO tasks in Carbon Copy Cloner, then
-        cp ~/Projects/move_mic_pro/nl.t0mm1e.move-mic-pro.plist ~/Library/LaunchAgents/
-        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/nl.t0mm1e.move-mic-pro.plist
+on:     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/nl.t0mm1e.move-mic-pro.plist
+        not next to the three MIC PRO tasks in Carbon Copy Cloner, so those are switched off
 off:    launchctl bootout gui/$(id -u)/nl.t0mm1e.move-mic-pro
         launchctl disable gui/$(id -u)/nl.t0mm1e.move-mic-pro    # and keep it off after the next login
 """
@@ -64,6 +63,7 @@ RCLONE = [
     "--contimeout", "10s", "--retries", "2",
     "--log-level", "INFO", "--stats", "0", "--stats-one-line",
 ]
+PATIENCE = [20] * 5  # seconds between the attempts to reach GREENSTORAGE
 JOURNAL = Path.home() / "Library/Logs/move-mic-pro.log"
 
 
@@ -211,6 +211,12 @@ def handle(path, *options):
     began = time.time()
     journal(f"{name}: {count(found)}, {amount(sum(found.values()))}")
     moved, errors = move(path, *options)
+    for seconds in PATIENCE:  # after sleep the network needs a moment, and so does someone whom macOS asks to allow it
+        if not any("couldn't connect" in line for line in errors) or not os.path.ismount(path):
+            break
+        time.sleep(seconds)
+        more, errors = move(path, *options)
+        moved |= more
     if options:
         return
     problem = None

@@ -47,6 +47,7 @@ class Test(unittest.TestCase):
         m.mail = lambda subject, text: self.mails.append((subject, text))
         m.move = MOVE
         m.VOLUMES, m.JOURNAL, m.RCLONE = self.base / "Volumes", self.base / "log", list(OPTIONS)
+        m.PATIENCE = []
 
     def start_nas(self):
         command = [RCLONE, "serve", "sftp", self.nas.parent, "--addr", f"127.0.0.1:{self.port}", "--user", "u"]
@@ -174,6 +175,16 @@ class Test(unittest.TestCase):
         m.main()
         self.assertEqual(self.on_nas(), made)  # the half file is gone too
         self.assertFalse(os.path.ismount(mic))
+
+    def test_nas_that_answers_late(self):
+        mic = self.plug_in()
+        made = self.record(mic, 1, 5)
+        self.stop_nas(self.server)
+        m.PATIENCE = [1] * 9
+        threading.Timer(12, self.start_nas).start()
+        m.main()
+        self.assertEqual(self.on_nas(), made)
+        self.assertEqual((os.path.ismount(mic), self.warnings, len(self.mails)), (False, [], 1))
 
     def test_no_md5_on_the_nas(self):
         mic = self.plug_in()

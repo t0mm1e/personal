@@ -10,7 +10,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>if mount | grep -q ' on /Volumes/MIC PRO'; then exec "$HOME/Projects/move_mic_pro/Move MIC PRO.app/Contents/MacOS/applet"; fi</string>
+		<string>if mount | grep -q ' on /Volumes/MIC PRO'; then exec "$HOME/Projects/move_mic_pro/Move MIC PRO.app/Contents/MacOS/move_mic_pro"; fi</string>
 	</array>
 	<key>AssociatedBundleIdentifiers</key>
 	<string>nl.t0mm1e.move-mic-pro</string>
