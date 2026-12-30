@@ -21,6 +21,19 @@ case "$SRC" in
 	*) echo "not a MIC PRO, nothing done: $SRC"; exit 1 ;;
 esac
 
+# CCC copies under the final name, and is set to leave newer files alone. So a copy that broke off halfway would
+# stay like that. If a copy is only the beginning of the recording, rename it: the next run copies it again
+set_aside_partial() {
+	local WAV="$1" COPY="$2" SIZE
+	[ -f "$COPY" ] || return 0
+	SIZE=$(/usr/bin/stat -f %z "$COPY")
+	[ "$SIZE" -lt "$(/usr/bin/stat -f %z "$WAV")" ] || return 0
+	if [ "$SIZE" -eq 0 ] || /usr/bin/head -c "$SIZE" "$WAV" | /usr/bin/cmp -s - "$COPY"; then
+		mv -n "$COPY" "$COPY.$(date +%Y%m%d-%H%M%S).partial"
+		echo "set aside, the next run copies it again: $COPY"
+	fi
+}
+
 # Remove a recording only if its copy is the same, byte for byte. The size says little: every full half hour
 # has the same one, and all the microphones copy to one directory with only the time as a name
 shopt -s nullglob
@@ -32,6 +45,7 @@ for WAV in "$SRC"/*.wav; do
 	else
 		echo "kept, copy is missing or differs: $WAV"
 		KEPT=1
+		set_aside_partial "$WAV" "$COPY"
 	fi
 done
 
