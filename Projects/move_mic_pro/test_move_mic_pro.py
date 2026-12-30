@@ -17,12 +17,14 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 import move_mic_pro as m
 
 RCLONE = m.RCLONE[0]
 OPTIONS = list(m.RCLONE)
+MAIL, MOVE = m.mail, m.move
 
 
 def hdiutil(*arguments):
@@ -39,9 +41,11 @@ class Test(unittest.TestCase):
             self.port = free.getsockname()[1]
         self.start_nas()
         self.set_target("md5sum")
-        self.warnings = []
-        m.warn = lambda name, text: self.warnings.append(f"{name}: {text}")
+        self.warnings, self.mails = [], []
+        m.warn = lambda name, text: self.warnings.append(f"{name}: {text}") or True
         m.hide = lambda name: None
+        m.mail = lambda subject, text: self.mails.append((subject, text))
+        m.move = MOVE
         m.VOLUMES, m.JOURNAL, m.RCLONE = self.base / "Volumes", self.base / "log", list(OPTIONS)
 
     def start_nas(self):
@@ -111,6 +115,16 @@ class Test(unittest.TestCase):
         times = [round(path.stat().st_mtime) for path in sorted(self.nas.iterdir())]
         self.assertEqual(times, [1.8e9, 1.8e9 + 1000, 1.8e9 + 2000])
         self.assertEqual(self.warnings, [])
+        (subject, text), = self.mails
+        self.assertRegex(subject, r"^✅ MIC PRO T: 3 opnames, 17,8 MB in 0:\d\d$")
+        self.assertIn("audio_270101_020000_32bit_orig.wav  12,6 MB\n", text)
+        self.assertNotIn("Nog op de mic", text)
+
+    def test_nothing_on_it(self):
+        mic = self.plug_in()
+        m.main()
+        self.assertFalse(os.path.ismount(mic))
+        self.assertEqual([subject for subject, text in self.mails], ["✅ MIC PRO T: was al leeg"])
 
     def test_never_changes_what_is_there(self):
         mic = self.plug_in()
@@ -123,6 +137,13 @@ class Test(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in mic.glob("audio_*.wav")), [other, half])
         self.assertEqual(len(self.warnings), 1)
         self.assertIn("Van 2 opnames staat al iets anders", self.warnings[0])
+        (subject, text), = self.mails
+        self.assertRegex(subject, "^⚠️ MIC PRO T: Van 2 opnames staat al iets anders")
+        self.assertIn("Verplaatst: 1 opname, 5,2 MB\n", text)
+        self.assertRegex(text, f"(?s)Nog op de mic: 2 opnames\n\n{other}.*{half}")
+        m.warn = lambda name, text: False  # the window is still there
+        m.main()
+        self.assertEqual(len(self.mails), 1)
 
     def test_pulled_out_halfway(self):
         mic = self.plug_in()
@@ -130,8 +151,11 @@ class Test(unittest.TestCase):
         first, second, third = made
         self.halfway(second, lambda: hdiutil("detach", "-force", mic))
         self.assertEqual(self.on_nas(), {first: made[first]})
+        self.assertRegex(self.mails[0][0], "^⚠️ MIC PRO T: Losgehaald")
+        self.assertIn("Nog op de mic: 2 opnames", self.mails[0][1])
         self.plug_in()
         m.main()
+        self.assertRegex(self.mails[1][0], "^✅ MIC PRO T: 2 opnames, 47,2 MB in ")
         self.assertEqual(self.on_nas(), made)
         self.assertFalse(os.path.ismount(mic))
         self.assertEqual(self.warnings, [])
@@ -179,6 +203,36 @@ class Test(unittest.TestCase):
         self.assertEqual(there.pop("audio_270101_000000_32bit_orig.wav"), b"something else")
         self.assertEqual(there, {**made, **late})
         self.assertEqual([warning[:9] for warning in self.warnings], ["MIC PRO A"])
+        subjects = [subject[:12] for subject, text in self.mails]
+        self.assertEqual(subjects, ["⚠️ MIC PRO A", "✅ MIC PRO B:", "✅ MIC PRO C:"])
+
+    def test_no_green_check_without_proof(self):
+        """If rclone is content, but does not name every recording, then something is wrong."""
+        mic = self.plug_in()
+        self.record(mic, 1, 5, 5)
+        m.move = lambda path: ({"audio_270101_000000_32bit_orig.wav"}, [])
+        m.main()
+        self.assertTrue(os.path.ismount(mic))
+        self.assertEqual(self.mails[0][0][:14], "⚠️ MIC PRO T: ")
+        self.assertIn("Nog op de mic: 1 opname\n", self.mails[0][1])
+
+    def test_mail(self):
+        """What goes to Gmail, and that no mail is no reason to stop."""
+        item = 'keychain: "x"\nattributes:\n    "acct"<blob>="me@example.com"\n    "svce"<blob>="y"\n'
+        def security(command, **options):
+            return mock.Mock(stdout=(b"abcd efgh ijkl mnop\n" if command[-1] == "-w" else item.encode()))
+        with mock.patch.object(m.smtplib, "SMTP_SSL") as gmail, mock.patch.object(m.subprocess, "run", security):
+            MAIL("✅ MIC PRO T: klaar", "Één regel\n")
+            server = gmail.return_value.__enter__.return_value
+            server.login.assert_called_once_with("me@example.com", "abcdefghijklmnop")
+            message, = server.send_message.call_args[0]
+            self.assertEqual((message["To"], message["Subject"]), ("me@example.com", "✅ MIC PRO T: klaar"))
+            self.assertEqual(message.get_content(), "Één regel\n")
+            for error in m.smtplib.SMTPAuthenticationError(535, b"no"), OSError("offline"), TimeoutError("slow"):
+                gmail.side_effect = error
+                MAIL("x", "y")
+        said = m.JOURNAL.read_text()
+        self.assertEqual((said.count("gemaild"), said.count("geen mail: ")), (1, 3))
 
     def test_something_else_with_that_name(self):
         disk = self.plug_in()

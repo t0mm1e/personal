@@ -17,12 +17,16 @@ It goes over SFTP, so it makes no difference which shares are mounted, or what m
 launchd starts this on every mount (nl.t0mm1e.move-mic-pro.plist), through "Move MIC PRO.app": macOS gives access to an
 app, and not to a bare script from launchd. make_app.sh builds that app. The first time macOS asks two things, whether
 it may use removable disks and whether it may use the local network. Both are in System Settings, Privacy & Security.
-What happened is in ~/Library/Logs/move-mic-pro.log; "no route to host" there, while GREENSTORAGE is on, means that the
-local network is not allowed.
+What happened is in a mail for every microphone, and in ~/Library/Logs/move-mic-pro.log. "no route to host" there, while
+GREENSTORAGE is on, means that the local network is not allowed.
 
 usage:  move_mic_pro.py              every microphone that is plugged in
         move_mic_pro.py --dry-run    only say what would happen
+        move_mic_pro.py --test       show the window and send a mail
 
+mail:   goes to yourself, through Gmail. That needs an app password (https://myaccount.google.com/apppasswords) in the
+        keychain. The next line asks for it, type it without the spaces. Without it there is no mail, the rest works.
+        security add-generic-password -U -s nl.t0mm1e.move-mic-pro -a <your address> -w
 on:     first switch off the MIC PRO tasks in Carbon Copy Cloner, then
         cp ~/Projects/move_mic_pro/nl.t0mm1e.move-mic-pro.plist ~/Library/LaunchAgents/
         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/nl.t0mm1e.move-mic-pro.plist
@@ -32,9 +36,12 @@ off:    launchctl bootout gui/$(id -u)/nl.t0mm1e.move-mic-pro
 import json
 import os
 import re
+import smtplib
+import ssl
 import subprocess
 import sys
 import time
+from email.message import EmailMessage
 from pathlib import Path
 
 LABEL = "nl.t0mm1e.move-mic-pro"
@@ -73,15 +80,42 @@ def hide(name):
 
 
 def warn(name, text):
-    """The window of watch_audio_hijack: it does not take the focus, and also shows during Do Not Disturb."""
-    journal(f"{name}: {text}")
+    """The window of watch_audio_hijack: it does not take the focus, and also shows during Do Not Disturb.
+
+    Says whether this is news. It is not when the window is still there, with the same text.
+    """
+    tag = f"{LABEL}.popup.{name}"
+    running = subprocess.run(["/bin/ps", "-axwwo", "command"], stdout=subprocess.PIPE).stdout.decode(errors="replace")
+    if f"{text} {tag}" in running:
+        return False
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "watch_audio_hijack"))
     from watch_audio_hijack import POPUP
     hide(name)
-    command = ["/usr/bin/osascript", "-l", "JavaScript", "-e", POPUP, name, text, f"{LABEL}.popup.{name}"]
+    command = ["/usr/bin/osascript", "-l", "JavaScript", "-e", POPUP, name, text, tag]
     quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # in a session of its own, because launchd ends whatever a job leaves behind
     subprocess.Popen(command, start_new_session=True, **quiet)
+    return True
+
+
+def mail(subject, text):
+    """To yourself. The address and the app password are in the keychain, and not in here."""
+    find = ["/usr/bin/security", "find-generic-password", "-s", LABEL]
+    item = subprocess.run(find, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode(errors="replace")
+    address = re.search(r'"acct"<blob>="(.+)"', item)
+    if not address:
+        return journal("geen mail: er staat geen app-wachtwoord in de sleutelhanger")
+    password = subprocess.run([*find, "-w"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode()
+    message = EmailMessage()
+    message["Subject"], message["From"], message["To"] = subject, address[1], address[1]
+    message.set_content(text)
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", timeout=30, context=ssl.create_default_context()) as gmail:
+            gmail.login(address[1], password.strip().replace(" ", ""))
+            gmail.send_message(message)
+    except OSError as error:  # that includes everything smtplib can say
+        return journal(f"geen mail: {error}")
+    journal("gemaild")
 
 
 def microphones():
@@ -95,34 +129,45 @@ def letter(path):
     return json.loads((path / ".dev_info.json").read_text())["sn"][8]
 
 
-def sizes(path):
-    """The sizes of what there is to move, without hidden files and what Windows leaves behind."""
-    found = []
+def recordings(path):
+    """What there is to move, as {name: size}, without hidden files and what Windows leaves behind."""
+    found = {}
     for folder, folders, names in os.walk(path):
         folders[:] = [name for name in folders if name[0] != "." and name != "System Volume Information"]
-        found += [os.path.getsize(os.path.join(folder, name)) for name in names if name[0] != "."]
+        for file in (os.path.join(folder, name) for name in names if name[0] != "."):
+            found[os.path.relpath(file, path)] = os.path.getsize(file)
     return found
 
 
 def move(path, *options):
-    """Runs rclone, writes down what it says, and returns the errors."""
-    errors = []
+    """Runs rclone and writes down what it says. Returns the names of what was moved, and the errors."""
+    moved, errors = set(), []
     command = [*RCLONE, *options, str(path), TARGET]
     with subprocess.Popen(command, stderr=subprocess.PIPE, encoding="utf-8", errors="replace") as rclone:
         for line in rclone.stderr:
             write(line)
+            moved.update(re.findall(r"INFO *: (.+): Deleted$", line))
             errors += re.findall(r"(?:ERROR|CRITICAL) *: (.+)", line)
     if rclone.returncode == 0:
-        return []  # what went wrong at first, went well after all
-    return errors or [f"rclone stopte met code {rclone.returncode}"]
+        errors = []  # what went wrong at first, went well after all
+    elif not errors:
+        errors = [f"rclone stopte met code {rclone.returncode}"]
+    return moved, errors
+
+
+def count(names):
+    return f"{len(names)} opname{'s' * (len(names) != 1)}"
+
+
+def amount(size):
+    return (f"{size / 1e9:.2f} GB" if size >= 1e9 else f"{size / 1e6:.1f} MB").replace(".", ",")
 
 
 def explain(errors):
     """What went wrong, short enough for the window."""
     different = {line.split(": ")[0] for line in errors if "exist but do not match" in line}
     if different:
-        recordings = f"{len(different)} opname{'s' * (len(different) > 1)}"
-        return f"Van {recordings} staat al iets anders op GREENSTORAGE. Er is niets overschreven of gewist."
+        return f"Van {count(different)} staat al iets anders op GREENSTORAGE. Er is niets overschreven of gewist."
     return f"Verplaatsen lukt niet: {errors[0].split(': ')[-1][:50]}. De rest staat nog op de mic."
 
 
@@ -134,30 +179,67 @@ def eject(path):
     return not os.path.ismount(path)
 
 
+def report(name, found, moved, began, problem):
+    """The mail about one microphone, as (subject, text). Without a problem, all that was on it has been moved."""
+    def lines(files):
+        return "\n".join(f"{file}  {amount(found[file])}" for file in sorted(files))
+    moved, left = found.keys() & moved, found.keys() - moved
+    minutes, seconds = divmod(round(time.time() - began), 60)
+    total = f"{count(moved)}, {amount(sum(found[file] for file in moved))}"
+    if problem:
+        subject = f"⚠️ {name}: {problem}"
+    else:
+        subject = f"✅ {name}: {f'{total} in {minutes}:{seconds:02d}' if found else 'was al leeg'}"
+    parts = [
+        problem or "Alles staat op GREENSTORAGE. De mic is leeg en kan eraf.",
+        f"Begonnen: {time.strftime('%Y-%m-%d %H.%M.%S', time.localtime(began))}\n"
+        f"Duur: {minutes}:{seconds:02d}\n"
+        f"Verplaatst: {total}",
+        lines(moved),
+    ]
+    if left:
+        parts += [f"Nog op de mic: {count(left)}", lines(left)]
+    return subject, "\n\n".join(part for part in parts if part) + "\n"
+
+
 def handle(path, *options):
-    """Empties and ejects one microphone."""
+    """Empties and ejects one microphone, and mails what happened."""
     try:
-        name, found = f"MIC PRO {letter(path)}", sizes(path)
+        name, found = f"MIC PRO {letter(path)}", recordings(path)
     except PermissionError:
-        return warn(path.name, "macOS laat me niet bij de mic. Geef Move MIC PRO toegang bij Privacy en beveiliging.")
+        problem = "macOS laat me niet bij de mic. Geef Move MIC PRO toegang bij Privacy en beveiliging."
+        journal(f"{path.name}: {problem}")
+        return warn(path.name, problem)
     except (OSError, ValueError, LookupError):
         return journal(f"{path} is geen MIC PRO, of is al weg")
     began = time.time()
-    hide(name)  # a new round, so the window may not be right any more
-    journal(f"{name}: {len(found)} opnames, {sum(found) / 1e9:.2f} GB")
-    errors = move(path, *options)
+    journal(f"{name}: {count(found)}, {amount(sum(found.values()))}")
+    moved, errors = move(path, *options)
     if options:
         return
+    problem = None
     if not os.path.ismount(path):
-        return journal(f"{name}: losgehaald tijdens het verplaatsen, de rest komt de volgende keer")
-    if errors:
-        return warn(name, explain(errors))
-    if not eject(path):
-        return warn(name, "Alles staat op GREENSTORAGE, maar uitwerpen lukt niet.")
-    journal(f"{name}: klaar in {time.time() - began:.0f} seconden, uitgeworpen")
+        if found.keys() - moved:
+            problem = "Losgehaald tijdens het verplaatsen. De rest komt de volgende keer."
+    elif errors:
+        problem = explain(errors)
+    elif found.keys() - moved:
+        problem = "Niet alles is verplaatst. In de mail staat wat er nog op de mic zit."
+    elif not eject(path):
+        problem = "Alles staat op GREENSTORAGE, maar uitwerpen lukt niet."
+    subject, text = report(name, found, moved, began, problem)
+    journal(subject)
+    if not problem:
+        hide(name)
+    elif os.path.ismount(path) and not warn(name, problem):
+        return  # the window still says so, and a second mail would be no news either
+    mail(subject, text)
 
 
 def main():
+    if "--test" in sys.argv:
+        warn("Test van move_mic_pro", "Er is niets aan de hand, je mag me wegklikken.")
+        return mail("✅ Test van move_mic_pro", "Er is niets aan de hand. Zo komt straks het bericht over elke mic binnen.")
     options = ["--dry-run"] if "--dry-run" in sys.argv else []
     subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])  # no sleep halfway
     left = set()  # still plugged in after their turn
