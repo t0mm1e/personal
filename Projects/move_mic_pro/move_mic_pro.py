@@ -44,6 +44,9 @@ import time
 from email.message import EmailMessage
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "red_window"))
+import red_window  # the window for what went wrong, shared with watch_audio_hijack
+
 LABEL = "nl.t0mm1e.move-mic-pro"
 VOLUMES = Path("/Volumes")
 TARGET = "greenstorage:/home/MIC PRO"
@@ -76,25 +79,18 @@ def journal(text):
 
 
 def hide(name):
-    subprocess.run(["/usr/bin/pkill", "-f", f"{LABEL}[.]popup[.]{name}$"])
+    red_window.hide(f"{LABEL}.popup.{name}")
 
 
 def warn(name, text):
-    """The window of watch_audio_hijack: it does not take the focus, and also shows during Do Not Disturb.
+    """The red window: it does not take the focus, and also shows during Do Not Disturb.
 
     Says whether this is news. It is not when the window is still there, with the same text.
     """
     tag = f"{LABEL}.popup.{name}"
-    running = subprocess.run(["/bin/ps", "-axwwo", "command"], stdout=subprocess.PIPE).stdout.decode(errors="replace")
-    if f"{text} {tag}" in running:
+    if red_window.is_open(tag, text):
         return False
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "watch_audio_hijack"))
-    from watch_audio_hijack import POPUP
-    hide(name)
-    command = ["/usr/bin/osascript", "-l", "JavaScript", "-e", POPUP, name, text, tag]
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # in a session of its own, because launchd ends whatever a job leaves behind
-    subprocess.Popen(command, start_new_session=True, **quiet)
+    red_window.show(name, text, tag)
     return True
 
 
