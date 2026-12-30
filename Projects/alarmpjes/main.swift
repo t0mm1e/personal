@@ -1,7 +1,7 @@
 // Alarmpjes: timers with a name, in the menu bar.
 // Click the icon for the buttons that start one, and below them what is running. When the time is up, macOS shows an
 // ordinary notification with the name, which stays until you click it away. macOS keeps the time for that by itself, so
-// it also comes when Alarmpjes is closed. Do Not Disturb hides it; that is why the icon keeps ringing until you look.
+// it also comes when Alarmpjes is closed. Do Not Disturb hides it, but not the sound, and not the icon that rings.
 //
 //   +                      make a button, or start a timer just once
 //   right-click a button   change it, or take it away
@@ -9,7 +9,8 @@
 //
 // Everything that was started, stopped or taken away is in ~/Library/Logs/alarmpjes.log. Build: ./build.sh
 
-// bron conversatie:
+// source converations:
+// https://claude.ai/chat/96ee4ce1-29ec-3ac6-b026-956f22abc931
 // https://claude.ai/chat/d8b62d6a-6a15-3a06-ade5-4d5653ff52df
 
 import ServiceManagement
@@ -70,7 +71,7 @@ struct Preset: Codable, Identifiable {
     var id = UUID()
     var name = "" // empty: it goes by its duration
     var seconds = 0
-    var sound = "Frog.aiff"
+    var sound = "Koekoek.wav"
     var title: String { name.isEmpty ? label(seconds) : name }
     var full: String { "\(title) (\(label(seconds)), \(sound))" }
 
@@ -117,13 +118,50 @@ func log(_ text: String) {
     try? file.close()
 }
 
-// The sounds of macOS, and your own in ~/Library/Sounds
-let soundFolders = ["/System/Library/Sounds", NSHomeDirectory() + "/Library/Sounds"]
-let sounds = soundFolders.flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
-    .filter { ["aiff", "aif", "wav", "caf"].contains(($0 as NSString).pathExtension.lowercased()) }.sorted()
+struct SoundFolder: Identifiable {
+    let id: String
+    let path: String
+    var files: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? [])
+            .filter { ["aiff", "aif", "wav", "caf"].contains(($0 as NSString).pathExtension.lowercased()) }.sorted()
+    }
+}
 
-func play(_ sound: String) {
-    soundFolders.lazy.compactMap { NSSound(contentsOfFile: "\($0)/\(sound)", byReference: true) }.first?.play()
+let soundFolders = [
+    SoundFolder(id: "Alarmpjes", path: Bundle.main.resourcePath ?? ""), // from make_sounds.swift
+    SoundFolder(id: "Van jezelf", path: NSHomeDirectory() + "/Library/Sounds"),
+    SoundFolder(id: "macOS (heel zacht)", path: "/System/Library/Sounds"),
+]
+
+// Rings for half a minute, or until you react: the same sound again and again, from soft to loud. The sound of a
+// notification does not do for an alarm: it comes only once, and macOS can cut it off after a tenth of a second.
+final class Bell: NSObject, NSSoundDelegate {
+    private var current: NSSound?
+    private var began = Date.now
+
+    func ring(_ name: String, once: Bool = false) {
+        stop()
+        current = soundFolders.lazy.compactMap { NSSound(contentsOfFile: "\($0.path)/\(name)", byReference: true) }.first
+        began = .now
+        if once { current?.volume = 0.5; current?.play() } else { current?.delegate = self; strike() }
+    }
+
+    func stop() {
+        current?.delegate = nil
+        current?.stop()
+        current = nil
+    }
+
+    private func strike() {
+        let passed = Date.now.timeIntervalSince(began)
+        guard passed < 30 else { return stop() }
+        current?.volume = Float(min(1, 0.3 + passed / 15))
+        current?.play()
+    }
+
+    func sound(_ sound: NSSound, didFinishPlaying finished: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if sound === self.current { self.strike() } }
+    }
 }
 
 final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
@@ -133,7 +171,9 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     @Published var alarms: [Alarm] { didSet { keep(alarms, "alarms"); waitForNext() } }
     @Published var undo: Undo?
     @Published var warning: String?
+    let bell = Bell()
     private var next: Timer?
+    private var closing = false
     private lazy var center = UNUserNotificationCenter.current()
 
     var icon: String {
@@ -142,8 +182,8 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     }
 
     override init() {
-        presets = fetch("presets") ?? zip([5, 15, 30, 60, 210, 330], ["Pop", "Bottle", "Funk", "Sosumi", "Frog", "Submarine"])
-            .map { Preset(seconds: $0 * 60, sound: $1 + ".aiff") }
+        presets = fetch("presets") ?? zip([5, 15, 30, 60, 210, 330], ["Wekker", "Stuiterbal", "Toeter", "Eend", "Koekoek", "Fluitketel"])
+            .map { Preset(seconds: $0 * 60, sound: $1 + ".wav") }
         alarms = fetch("alarms") ?? []
     }
 
@@ -154,13 +194,21 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
             UNNotificationCategory(identifier: "alarm", actions: [], intentIdentifiers: [], options: .customDismissAction),
         ])
         checkSettings()
-        // What should have rung while the Mac was off, rings now
         center.getPendingNotificationRequests { requests in
             let waiting = Set(requests.map(\.identifier))
             DispatchQueue.main.async {
-                self.alarms.filter { $0.end <= .now && waiting.contains($0.id.uuidString) }.forEach(self.post)
-                self.ring()
+                // What should have rung while the Mac was off, rings now. The rest was up to macOS, while this was closed.
+                let late = self.alarms.filter { $0.end <= .now && waiting.contains($0.id.uuidString) }
+                late.forEach { self.post($0) }
+                self.ring(aloud: !late.isEmpty)
             }
+        }
+        // From here on the notifications have to make the sound themselves
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            self.closing = true
+            let sent = DispatchGroup()
+            for a in self.alarms where a.end > .now { sent.enter(); self.post(a) { sent.leave() } }
+            _ = sent.wait(timeout: .now() + 2)
         }
     }
 
@@ -177,22 +225,23 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                 default: self.warning = "Meldingen staan uit, dus je ziet straks niks."
                 }
                 // Again for all that runs: macOS did not take the ones from before the permission
-                if settings.authorizationStatus == .authorized { self.alarms.filter { $0.end > .now }.forEach(self.post) }
+                if settings.authorizationStatus == .authorized { self.alarms.filter { $0.end > .now }.forEach { self.post($0) } }
             }
         }
     }
 
-    func post(_ a: Alarm) {
+    func post(_ a: Alarm, _ done: @escaping () -> Void = {}) {
         let c = UNMutableNotificationContent()
         c.title = a.name
         let lasted = label(a.seconds)
         c.body = "\(a.name == lasted ? "De tijd" : lasted) is om, gestart om \(format(a.end - Double(a.seconds)))"
-        c.sound = UNNotificationSound(named: UNNotificationSoundName(a.sound))
+        c.sound = closing ? UNNotificationSound(named: UNNotificationSoundName(a.sound)) : nil // otherwise the bell does it
         c.categoryIdentifier = "alarm"
         c.threadIdentifier = a.id.uuidString // each on its own, instead of in one pile
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(a.end.timeIntervalSinceNow, 0.1), repeats: false)
         center.add(UNNotificationRequest(identifier: a.id.uuidString, content: c, trigger: trigger)) { error in
             if let error { log("melding niet gelukt: \(a.name): \(error.localizedDescription)") }
+            done()
         }
     }
 
@@ -216,7 +265,7 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         alarms.removeAll { $0.id == a.id }
         center.removePendingNotificationRequests(withIdentifiers: [a.id.uuidString])
         center.removeDeliveredNotifications(withIdentifiers: [a.id.uuidString])
-        if a.rang { return log("gezien: \(a.name)") }
+        if a.rang { bell.stop(); return log("gezien: \(a.name)") }
         log("gestopt: \(a.name), had nog \(countdown(Int(a.end.timeIntervalSinceNow))) te gaan")
         undo = Undo(text: "\(a.name) is gestopt") {
             self.alarms.append(a)
@@ -245,12 +294,14 @@ final class Store: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         }
     }
 
-    // The notification comes from macOS. This is for the icon, the list and the log.
-    private func ring() {
+    // The notification comes from macOS. This is for the sound, the icon, the list and the log.
+    private func ring(aloud: Bool = true) {
         for i in alarms.indices where !alarms[i].rang && alarms[i].end <= .now + 0.1 {
             alarms[i].rang = true
+            if aloud { bell.ring(alarms[i].sound) }
             log("klaar: \(alarms[i].name)")
         }
+        waitForNext() // also when nothing rang: this is what starts the waiting after Alarmpjes is opened
     }
 
     private func waitForNext() {
@@ -373,7 +424,7 @@ struct Panel: View {
         .padding(16)
         .frame(width: 320)
         .tint(.orange)
-        .onAppear { isOpen = true; store.checkSettings() }
+        .onAppear { isOpen = true; store.bell.stop(); store.checkSettings() }
         .onDisappear { isOpen = false; store.undo = nil; draft = nil }
     }
 
@@ -463,9 +514,11 @@ struct Editor: View {
                 GridRow {
                     Text("Geluid")
                     Picker("Geluid", selection: $preset.sound) {
-                        ForEach(sounds, id: \.self) { Text(($0 as NSString).deletingPathExtension) }
+                        ForEach(soundFolders) { folder in
+                            Section(folder.id) { ForEach(folder.files, id: \.self) { Text(($0 as NSString).deletingPathExtension) } }
+                        }
                     }
-                    .labelsHidden().onChange(of: preset.sound) { play(preset.sound) }
+                    .labelsHidden().onChange(of: preset.sound) { store.bell.ring(preset.sound, once: true) }
                 }
             }
             .textFieldStyle(.roundedBorder).onSubmit { finish { store.put($0) } }

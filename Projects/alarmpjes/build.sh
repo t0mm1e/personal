@@ -9,10 +9,11 @@ if [ ! -f AppIcon.icns ]; then
 	swift make_icon.swift "$ICONS"
 	iconutil -c icns -o AppIcon.icns "$ICONS"
 fi
+[ -d sounds ] || swift make_sounds.swift sounds
 [ -d Alarmpjes.app ] && mv Alarmpjes.app "Alarmpjes.app.$(date +%Y%m%d-%H%M%S)"
 mkdir -p Alarmpjes.app/Contents/MacOS Alarmpjes.app/Contents/Resources
 mv Alarmpjes.bin Alarmpjes.app/Contents/MacOS/Alarmpjes
-cp AppIcon.icns Alarmpjes.app/Contents/Resources/
+cp AppIcon.icns sounds/*.wav Alarmpjes.app/Contents/Resources/
 cat > Alarmpjes.app/Contents/Info.plist <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,7 +23,7 @@ cat > Alarmpjes.app/Contents/Info.plist <<'EOF'
 <key>CFBundleExecutable</key><string>Alarmpjes</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
