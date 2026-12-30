@@ -29,8 +29,17 @@
 # tries with 8 checkers, in none with 2. Hence --checkers 2, and no more
 # than the usual 4 transfers.
 #
+# Once rclone_to_HUGESTORAGE.sh has run, HugeStorage can have a newer version
+# of a file than BRAVESTORAGE. That one stays as it is (--update).
+#
+# Symbolic links on BRAVESTORAGE are skipped (SKIP_LINKS): 132 old ones, from
+# before links were stored as .rclonelink files. Nothing gets lost by that:
+# what they point to is gone, or is in the same folders and copied itself.
+#
 # When the copy is done, run it once more: a run that copies nothing means
-# every file is on HugeStorage with the same size and time.
+# every file is on HugeStorage, with the same size and time or newer.
+#
+# For the ENCODING see rclone_to_HUGESTORAGE.sh.
 #
 # Extra rclone flags are passed on, e.g.:
 #   ./rclone_BRAVESTORAGE_to_HUGESTORAGE.sh --dry-run
@@ -44,13 +53,16 @@ LOG="$HOME/Documents/scripts/logs/rclone_BRAVESTORAGE_to_HUGESTORAGE.log"
 mkdir -p "$(dirname "$LOG")"
 
 for map in $MAPS; do
+	RCLONE_CONFIG_UGREEN_SKIP_LINKS=true \
 	RCLONE_CONFIG_UGREEN_PATH_OVERRIDE="/home/t0mm2e/$TREE/$map" \
+	RCLONE_CONFIG_HUGESTORAGE_ENCODING="Slash,Dot,RightSpace,RightPeriod" \
 	RCLONE_CONFIG_HUGESTORAGE_PATH_OVERRIDE="/var/services/homes/thomas/$TREE/$map" \
 	rclone copy \
 		"ugreen:/home/$TREE/$map" "hugestorage:/home/$TREE/$map" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--checkers 2 \
 		--ignore-checksum \
+		--update \
 		--no-unicode-normalization \
 		--log-file "$LOG" \
 		--progress \
