@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Runs ~/Projects/move_mic_pro/move_mic_pro.py when a MIC PRO is plugged in. StartOnMount means every mount, of any
+     disk, and does not say which one, so look first. How to switch it on and off is in move_mic_pro.py. -->
+<dict>
+	<key>Label</key>
+	<string>nl.t0mm1e.move-mic-pro</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>if mount | grep -q ' on /Volumes/MIC PRO'; then exec "$HOME/Projects/move_mic_pro/Move MIC PRO.app/Contents/MacOS/applet"; fi</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<string>nl.t0mm1e.move-mic-pro</string>
+	<key>StartOnMount</key>
+	<true/>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>
