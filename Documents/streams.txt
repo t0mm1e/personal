@@ -12,6 +12,11 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
+202612311331 MSD
+202612311331 [WHEN_SAFE]
+202612311132 richting Hofland Enschede voor oogcontrole
+202612310908 MSD
+202612310907 https://youtube.com/live/V20m9nwQwvk
 202612312350 (tijd gegokt) https://youtube.com/live/zyx4jetW79A zzzz
 202612301742 MSD
 202612301738 https://youtube.com/live/VCUER8UarFc
