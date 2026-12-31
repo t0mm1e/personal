@@ -1,5 +1,6 @@
 """red_window: a small red window in the top right corner, for what must not be missed.
 
+https://claude.ai/chat/e4b361b0-6445-3a4d-b3d3-0e0d6836cb92
 https://claude.ai/chat/b49febce-ee83-3a23-92b2-a3ff1d2608a4
 https://claude.ai/chat/7de6cb58-508a-3a7d-bfad-8ef4f34919ce
 
