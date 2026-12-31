@@ -11,9 +11,9 @@
 #                            pictures it found and its _meta.json
 #
 # Usage:
-#   ./make_markdown_from_pdf.sh <scan.pdf> "<title>" [<language>]
-#   ./make_markdown_from_pdf.sh 20261231_xyz.pdf "2026-12-31 Some Book - Some Author"
-#   ./make_markdown_from_pdf.sh 20261231_xyz.pdf "2026-12-31 Een Boek - Een Schrijver" nld
+#   ./make_markdown_and_PDF_with_OCR_from_ScanSnap_PDF.sh <scan.pdf> "<title>" [<language>]
+#   ./make_markdown_and_PDF_with_OCR_from_ScanSnap_PDF.sh 20261231_xyz.pdf "2026-12-31 Some Book - Some Author"
+#   ./make_markdown_and_PDF_with_OCR_from_ScanSnap_PDF.sh 20261231_xyz.pdf "2026-12-31 Een Boek - Een Schrijver" nld
 #
 # The language is for ocrmypdf, by its tesseract name: eng if it is left
 # out, nld for a Dutch book, nld+eng for both. marker_single needs none.
