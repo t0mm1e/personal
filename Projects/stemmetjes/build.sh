@@ -22,7 +22,7 @@ cat > Stemmetjes.app/Contents/Info.plist <<'EOF'
 <key>CFBundleExecutable</key><string>Stemmetjes</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>

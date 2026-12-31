@@ -18,11 +18,20 @@ import SwiftUI
 
 typealias Voice = AVSpeechSynthesisVoice
 
+enum Kind: String, CaseIterable { case real = "Echte stemmen", robot = "Robots", joker = "Grappenmakers" }
+
 extension Voice {
-    var isOdd: Bool { voiceTraits.contains(.isNoveltyVoice) } // the ones that sing, bubble or wobble
+    // Only the real ones were made from recordings of a person. The command `say` takes one of those, Samantha, when you
+    // name nobody. The robots are calculated from start to finish: Fred comes from the very first Mac, and Flo and her
+    // friends from screen readers. The jokers sing, bubble or wobble.
+    var kind: Kind {
+        if voiceTraits.contains(.isNoveltyVoice) { return .joker }
+        let calculated = ["com.apple.eloquence.", "com.apple.speech.synthesis.voice."]
+        return name != "Alex" && calculated.contains { identifier.hasPrefix($0) } ? .robot : .real
+    }
     var region: String { Locale(identifier: language).region?.identifier ?? "" }
     var flag: String { region.unicodeScalars.compactMap { UnicodeScalar(0x1F1A5 + $0.value) }.map(String.init).joined() }
-    var title: String { isOdd ? name : "\(name) \(flag)" }
+    var title: String { kind == .joker ? name : "\(name) \(flag)" }
 }
 
 enum Way: String, CaseIterable { case aloud = "Hardop", silent = "Stil", both = "Allebei" }
@@ -106,7 +115,7 @@ final class Store: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             .sorted { ($0.name, $0.region) < ($1.name, $1.region) }
     }
 
-    func mayTalk(_ v: Voice) -> Bool { ticked[v.identifier] ?? !v.isOdd }
+    func mayTalk(_ v: Voice) -> Bool { ticked[v.identifier] ?? (v.kind == .real) }
     func tick(_ some: [Voice], _ on: Bool) { for v in some { ticked[v.identifier] = on } }
 
     var text: String {
@@ -234,8 +243,7 @@ struct Panel: View {
                 Label(warning, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            choir("Gewone stemmen", store.voices.filter { !$0.isOdd })
-            choir("Grappenmakers", store.voices.filter(\.isOdd))
+            ForEach(Kind.allCases, id: \.self) { kind in choir(kind.rawValue, store.voices.filter { $0.kind == kind }) }
             Divider()
             HStack {
                 Text("Een klik doet het")
