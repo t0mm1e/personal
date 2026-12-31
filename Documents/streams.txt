@@ -12,8 +12,11 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
+202612311628 MSD
+202612311627 <WHEN_SAVE>
+202612311542 https://youtube.com/live/oABnAuj-ta8 crosstrainen, Twisted Metal S01E04, S01E05
 202612311331 MSD
-202612311331 [WHEN_SAFE]
+202612311331 https://youtube.com/live/9r816CuFLYo
 202612311132 richting Hofland Enschede voor oogcontrole
 202612310908 MSD
 202612310907 https://youtube.com/live/V20m9nwQwvk
