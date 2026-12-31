@@ -9,6 +9,9 @@ file, in the day folder of the Plaud transcripts and with the same layout:
 
     2026-12-22 16.12.16 - MIC PRO - macwhisper.md
 
+MacWhisper also says who speaks. A voice that got a name in the app, in any transcript there, is recognized here by that
+name from then on. The others are Speaker 2, Speaker 3 and so on, and that count starts again every half hour.
+
 find_claude_cues.py leaves these files alone, it only reads "... - transcriptie.md". What MacWhisper gave, with the
 time of every word, is kept in _ruw. Nothing is overwritten or removed. A night that was missed or went wrong is made
 up for in the next one.
@@ -42,7 +45,7 @@ JOURNAL = Path.home() / "Library/Logs/transcribe-mic-pro.log"
 GAP = 3  # seconds between two blocks that still are one recording
 PAUSE = 2  # seconds of silence that start a new line in the transcript
 LONG = 300  # characters after which a line ends anyway
-PATIENCE = 1200  # seconds MacWhisper gets for one block, normally it needs about 90
+PATIENCE = 1200  # seconds MacWhisper gets for one block, normally it needs about 140
 
 
 class Block(NamedTuple):
@@ -91,7 +94,7 @@ def recordings(found):
 
 def transcribe(block):
     """Has MacWhisper transcribe a block, and keeps the result in _ruw."""
-    command = [MW, "transcribe", "--model", MODEL, "--language", "nl", "--no-speakers", "--format", "json"]
+    command = [MW, "transcribe", "--model", MODEL, "--language", "nl", "--speakers", "--format", "json"]
     done = subprocess.run(command + [str(block.path)], capture_output=True, timeout=PATIENCE)
     if done.returncode:
         raise RuntimeError(" ".join(done.stderr.decode().split()) or f"mw stopte met code {done.returncode}")
@@ -104,21 +107,22 @@ def transcribe(block):
 
 
 def lines(recording):
-    """The text in pieces of a few sentences, each with the moment it starts."""
-    start, last, text = None, None, ""
+    """The text in pieces of a few sentences, each with the moment it starts and who speaks."""
+    start, last, who, text = None, None, None, ""
     for block in recording:
         with gzip.open(block.raw, "rt", encoding="utf-8") as f:
             segments = json.load(f)["segments"]
+        nobody = "?" if any(segment.get("speaker") for segment in segments) else "MIC PRO"  # that one is from before
         for segment in segments:
-            begin = block.start + timedelta(milliseconds=segment["start"])
-            if text and ((begin - last).total_seconds() > PAUSE or len(text) > LONG):
-                yield start, text
+            begin, speaker = block.start + timedelta(milliseconds=segment["start"]), segment.get("speaker") or nobody
+            if text and (speaker != who or (begin - last).total_seconds() > PAUSE or len(text) > LONG):
+                yield start, who, text
                 text = ""
-            start = start if text else begin
+            start, who = start if text else begin, speaker
             text = f"{text} {segment['text'].strip()}".strip()
             last = block.start + timedelta(milliseconds=segment["end"])
     if text:
-        yield start, text
+        yield start, who, text
 
 
 def hms(span):
@@ -130,7 +134,7 @@ def write_transcript(recording):
     """Writes one recording as Markdown, in the layout of plaud_save.py. Without any text there is no file."""
     start = recording[0].start
     done = [block for block in recording if block.raw.exists()]
-    text = [f"`{at:%H:%M:%S}` `+{hms(at - start)}` **MIC PRO:** {line}\n" for at, line in lines(done)]
+    text = [f"`{at:%H:%M:%S}` `+{hms(at - start)}` **{who}:** {line}\n" for at, who, line in lines(done)]
     if not text:
         return
     head = [
