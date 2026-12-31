@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """watch_audio_hijack: warn when Audio Hijack stops recording, or records nothing but silence.
 
+https://claude.ai/chat/e4b361b0-6445-3a4d-b3d3-0e0d6836cb92
 https://claude.ai/chat/b49febce-ee83-3a23-92b2-a3ff1d2608a4
 
 After a restart of the Mac, Audio Hijack opens by itself, but its session only runs if Auto Run is on. An app that is
