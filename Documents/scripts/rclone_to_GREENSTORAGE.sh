@@ -6,6 +6,9 @@
 
 set -x -v
 
+# Ctrl-C stops the whole script, not only the folder rclone is busy with
+trap 'trap - INT; kill -INT $$' INT
+
 for map in \
 	.agents \
 	.antigravity \
