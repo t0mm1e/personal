@@ -57,6 +57,9 @@
 
 set -x -v
 
+# Ctrl-C stops the whole script, not only the folder rclone is busy with
+trap 'trap - INT; kill -INT $$' INT
+
 # Folders in the personal folder, with the same path on both NASes
 FOLDERS=(
 	"Thomas Mac Studio/Users/thomas/Movies"
