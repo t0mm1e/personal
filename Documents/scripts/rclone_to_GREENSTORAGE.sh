@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# --timeout: GREENSTORAGE can stand still for minutes while btrfs writes
+# everything away. With the usual 5 minutes rclone can give up by then and
+# send the whole file again.
+
 set -x -v
 
 for map in \
@@ -38,6 +42,7 @@ for map in \
 		--exclude "*.download/**" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--min-age 1m \
+		--timeout 1h \
 		--links \
 		--progress \
 		--verbose \
