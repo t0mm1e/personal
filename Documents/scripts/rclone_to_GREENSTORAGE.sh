@@ -3,6 +3,9 @@
 # --timeout: GREENSTORAGE can stand still for minutes while btrfs writes
 # everything away. With the usual 5 minutes rclone can give up by then and
 # send the whole file again.
+#
+# --bwlimit: GREENSTORAGE stands still like that when data comes in faster
+# than it can write away. At 150 MiB a second it keeps up.
 
 set -x -v
 
@@ -46,6 +49,7 @@ for map in \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--min-age 1m \
 		--timeout 1h \
+		--bwlimit 150M \
 		--links \
 		--progress \
 		--verbose \
