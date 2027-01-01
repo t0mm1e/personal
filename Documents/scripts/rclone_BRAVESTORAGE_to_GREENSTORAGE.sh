@@ -49,6 +49,9 @@
 # everything away. With the usual 5 minutes rclone gives up by then and sends
 # the whole file again.
 #
+# --bwlimit: a NAS stands still like that when data comes in faster
+# than it can write away. At 150 MiB a second it keeps up.
+#
 # When the copy is done, run it once more: a run that copies nothing means
 # every file is on GREENSTORAGE, with the same size and time or newer.
 #
@@ -81,6 +84,7 @@ for folder in "${FOLDERS[@]}"; do
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--checkers 2 \
 		--timeout 1h \
+		--bwlimit 150M \
 		--copy-dest "greenstorage:/home/2026-08-21_$folder" \
 		--sftp-copy-is-hardlink \
 		--ignore-checksum \
