@@ -8,6 +8,9 @@ set -x -v
 # --timeout: BRAVESTORAGE can stand still for more than 6 minutes while btrfs
 # writes everything away. With the usual 5 minutes rclone gives up by then
 # and sends the whole file again.
+#
+# --bwlimit: BRAVESTORAGE stands still like that when data comes in faster
+# than it can write away. At 150 MiB a second it keeps up.
 
 rclone copy \
 	~/tmp/Takeout ugreen:/home/Takeout \
@@ -23,6 +26,7 @@ rclone copy \
 	--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 	--min-age 10s \
 	--timeout 1h \
+	--bwlimit 150M \
 	--links \
 	--progress \
 	--verbose
