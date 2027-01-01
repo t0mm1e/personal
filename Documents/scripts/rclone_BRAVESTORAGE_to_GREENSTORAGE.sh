@@ -38,6 +38,13 @@
 # before links were stored as .rclonelink files. Nothing gets lost by that:
 # what they point to is gone, or is in the same folders and copied itself.
 #
+# GREENSTORAGE has an older copy of this tree, 2026-08-21_Thomas Mac Studio.
+# A file that is the same there (path, size and time) is not copied again: it
+# gets a second name in the new tree, as a hard link (--copy-dest with
+# --sftp-copy-is-hardlink). Then it takes up space once, and it stays when one
+# of the two trees goes. A later change on the Mac leaves the older tree as it
+# is: rclone writes a new file and renames the one that was there.
+#
 # When the copy is done, run it once more: a run that copies nothing means
 # every file is on GREENSTORAGE, with the same size and time or newer.
 #
@@ -66,6 +73,8 @@ for folder in "${FOLDERS[@]}"; do
 		"ugreen:/home/$folder" "greenstorage:/home/$folder" \
 		--suffix ".backup_$(date +%Y-%m-%d_%H%M)" \
 		--checkers 2 \
+		--copy-dest "greenstorage:/home/2026-08-21_$folder" \
+		--sftp-copy-is-hardlink \
 		--ignore-checksum \
 		--update \
 		--no-unicode-normalization \
