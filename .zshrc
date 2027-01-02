@@ -173,3 +173,5 @@ alias rm~='rm -v *~'
 alias start_claude_science='~/.local/bin/claude remote-control --only-plugins claude-science'
 
 alias start_input_logger='~/Documents/InputLogger/log_input_daily.py'
+
+alias p='pgit push'
