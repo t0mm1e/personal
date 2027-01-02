@@ -12,7 +12,10 @@ Times are in time zone Europe/Amsterdam
 
 MSD = Mac Studio Display (release when it's safe 😇)
 
-202701011624 [WHEN_SAFE]
+202701020747 [SOON]
+202701020745 MSD
+202701012311 https://youtube.com/live/N_VLM9PvlnU zzzz
+202701011624 https://youtube.com/live/KoVqDwrrdtY
 202701011622 MSD
 202701011538 https://youtube.com/live/rXdb5YZDYjE crosstrainen, Twisted Metal S01E05, S01E06
 202701011450 sporten SportCity Enschede Boulevard
